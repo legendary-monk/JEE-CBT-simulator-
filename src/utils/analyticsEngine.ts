@@ -45,6 +45,7 @@ export interface QuestionAnalyticsRow {
   earnedMarks: number;
   maxMarks: number;
   penaltyMarks: number;
+  activeTimeMs: number;
   activeTimeSeconds: number;
   idealTimeSeconds: number;
   visitCount: number;
@@ -160,10 +161,12 @@ export interface DerivedAttemptAnalytics {
   accuracy: number; // 0-100 with 2 decimal precision
 
   // Time reconciliation
+  totalActiveTimeMs: number;
   totalActiveTimeSeconds: number;
   totalWallClockSeconds: number;
   avgTimePerAttemptedSeconds: number;
   avgTimePerQuestionSeconds: number;
+  moderateIdealTimeSeconds: number;
   timeOnCorrectSeconds: number;
   timeOnIncorrectSeconds: number;
   timeOnUnattemptedSeconds: number;
@@ -223,8 +226,40 @@ export function getQuestionPenaltyMagnitude(q: Question, scheme: MarkingScheme):
 }
 
 /**
- * Pure derivation of per-question active time (ms), visit counts, and answer changes from raw telemetry events.
- * Properly pauses accumulation during `tab_hidden` -> `tab_visible` intervals.
+ * Returns exam-calibrated ideal time per difficulty level (seconds).
+ * JEE Main uses exact MathonGo 2026 Atlas Deck 9C ground truth (75s / 135s / 210s).
+ * Non-JEE exams calibrate honestly to their real time-per-question density.
+ */
+export function getIdealTimeByDifficulty(
+  examType: ExamPreset,
+  durationMinutes: number,
+  totalQuestions: number
+): Record<DifficultyLevel, number> {
+  if (examType === 'jee-main') {
+    return { ...QUIZRR_CBT_BENCHMARKS.hardRules.idealTimeByDifficultySec };
+  }
+  if (examType === 'bitsat') {
+    return { easy: 45, medium: 80, hard: 120 };
+  }
+  if (examType === 'kcet') {
+    return { easy: 45, medium: 75, hard: 110 };
+  }
+  if (examType === 'jee-advanced') {
+    return { easy: 110, medium: 190, hard: 280 };
+  }
+  const avgSec = Math.max(30, Math.round((durationMinutes * 60) / Math.max(1, totalQuestions)));
+  return {
+    easy: Math.max(20, Math.round(avgSec * 0.55)),
+    medium: avgSec,
+    hard: Math.round(avgSec * 1.5),
+  };
+}
+
+/**
+ * Pure derivation of per-question active time (ms), visit counts, answer changes,
+ * active-elapsed answer timestamps, and active-duration subject stints from raw telemetry events.
+ * Properly pauses accumulation during `tab_hidden` -> `tab_visible` and `session_pause` -> `session_resume` intervals,
+ * and prevents double-counting on `subject_switch` or accidental duplicate `question_enter` events.
  */
 export function deriveTelemetryStatsFromEvents(
   events: TelemetryEvent[] | undefined,
@@ -234,10 +269,15 @@ export function deriveTelemetryStatsFromEvents(
   visitCountByQuestion: Record<string, number>;
   answerChangesByQuestion: Record<string, number>;
   lastAnsweredAtByQuestion: Record<string, number>;
+  lastAnsweredActiveElapsedMsByQuestion: Record<string, number>;
+  totalPausedMs: number;
   subjectStints: {
     subject: string;
     startTs: number;
     endTs: number;
+    activeStartMs: number;
+    activeEndMs: number;
+    activeDurationMs: number;
     questionIds: Set<string>;
   }[];
 } {
@@ -245,10 +285,14 @@ export function deriveTelemetryStatsFromEvents(
   const visitCountByQuestion: Record<string, number> = {};
   const answerChangesByQuestion: Record<string, number> = {};
   const lastAnsweredAtByQuestion: Record<string, number> = {};
+  const lastAnsweredActiveElapsedMsByQuestion: Record<string, number> = {};
   const subjectStints: {
     subject: string;
     startTs: number;
     endTs: number;
+    activeStartMs: number;
+    activeEndMs: number;
+    activeDurationMs: number;
     questionIds: Set<string>;
   }[] = [];
 
@@ -258,51 +302,113 @@ export function deriveTelemetryStatsFromEvents(
       visitCountByQuestion,
       answerChangesByQuestion,
       lastAnsweredAtByQuestion,
+      lastAnsweredActiveElapsedMsByQuestion,
+      totalPausedMs: 0,
       subjectStints,
     };
   }
 
-  const sorted = [...events].sort((a, b) => a.timestamp - b.timestamp);
+  // Stable sort by timestamp preserving original insertion order for equal timestamps
+  const sorted = events
+    .map((ev, idx) => ({ ev, idx }))
+    .sort((a, b) => a.ev.timestamp - b.ev.timestamp || a.idx - b.idx)
+    .map((item) => item.ev);
+
   let activeQ: string | null = null;
   let activeSubject: string | null = null;
   let segmentStartTs: number | null = null;
   let isTabHidden = false;
-  let currentStint: { subject: string; startTs: number; endTs: number; questionIds: Set<string> } | null = null;
+  let isSessionPaused = false;
+  let pausedSinceTs: number | null = null;
+  let totalPausedMs = 0;
+  let cumulativeActiveMs = 0;
+  let lastEnterQ: string | null = null;
+  let lastEnterTs = -1;
+
+  let currentStint: {
+    subject: string;
+    startTs: number;
+    endTs: number;
+    activeStartMs: number;
+    activeEndMs: number;
+    activeDurationMs: number;
+    questionIds: Set<string>;
+  } | null = null;
+
+  const isClockRunning = () => !isTabHidden && !isSessionPaused;
 
   const creditActiveSegment = (endTs: number) => {
-    if (activeQ && segmentStartTs !== null && !isTabHidden && endTs > segmentStartTs) {
+    if (activeQ && segmentStartTs !== null && isClockRunning() && endTs > segmentStartTs) {
       const delta = endTs - segmentStartTs;
       activeTimeMsByQuestion[activeQ] = (activeTimeMsByQuestion[activeQ] || 0) + delta;
+      cumulativeActiveMs += delta;
+      if (currentStint) {
+        currentStint.activeDurationMs += delta;
+        currentStint.activeEndMs = cumulativeActiveMs;
+        if (endTs > currentStint.endTs) currentStint.endTs = endTs;
+      }
     }
-    if (currentStint && endTs > currentStint.endTs) {
-      currentStint.endTs = endTs;
+    // Critical anti-double-count guard: always advance segmentStartTs after crediting
+    if (activeQ && isClockRunning() && segmentStartTs !== null && endTs >= segmentStartTs) {
+      segmentStartTs = endTs;
     }
   };
 
   for (const ev of sorted) {
     const ts = ev.timestamp;
     switch (ev.type) {
+      case 'exam_start': {
+        isSessionPaused = false;
+        isTabHidden = false;
+        pausedSinceTs = null;
+        break;
+      }
       case 'question_enter': {
+        // Guard against accidental duplicate StrictMode enter for the exact same question within 50ms
+        if (
+          ev.questionId &&
+          ev.questionId === activeQ &&
+          ev.questionId === lastEnterQ &&
+          Math.abs(ts - lastEnterTs) < 50
+        ) {
+          break;
+        }
         creditActiveSegment(ts);
+        if (isSessionPaused) {
+          if (pausedSinceTs !== null && ts > pausedSinceTs) {
+            totalPausedMs += ts - pausedSinceTs;
+          }
+          isSessionPaused = false;
+          pausedSinceTs = null;
+        }
         activeQ = ev.questionId || null;
-        segmentStartTs = isTabHidden ? null : ts;
+        segmentStartTs = isClockRunning() ? ts : null;
+        lastEnterQ = activeQ;
+        lastEnterTs = ts;
         if (activeQ) {
           visitCountByQuestion[activeQ] = (visitCountByQuestion[activeQ] || 0) + 1;
         }
         const subj = ev.subject || activeSubject;
         if (subj) {
           if (!currentStint || currentStint.subject !== subj) {
-            if (currentStint) currentStint.endTs = ts;
+            if (currentStint) {
+              currentStint.endTs = Math.max(currentStint.endTs, ts);
+              currentStint.activeEndMs = cumulativeActiveMs;
+            }
             currentStint = {
               subject: subj,
               startTs: ts,
               endTs: ts,
+              activeStartMs: cumulativeActiveMs,
+              activeEndMs: cumulativeActiveMs,
+              activeDurationMs: 0,
               questionIds: new Set(activeQ ? [activeQ] : []),
             };
             subjectStints.push(currentStint);
           } else if (activeQ) {
             currentStint.questionIds.add(activeQ);
-            currentStint.endTs = ts;
+            currentStint.endTs = Math.max(currentStint.endTs, ts);
+            currentStint.activeEndMs = cumulativeActiveMs;
           }
           activeSubject = subj;
         }
@@ -319,11 +425,17 @@ export function deriveTelemetryStatsFromEvents(
       case 'subject_switch': {
         creditActiveSegment(ts);
         if (ev.subject && (!currentStint || currentStint.subject !== ev.subject)) {
-          if (currentStint) currentStint.endTs = ts;
+          if (currentStint) {
+            currentStint.endTs = Math.max(currentStint.endTs, ts);
+            currentStint.activeEndMs = cumulativeActiveMs;
+          }
           currentStint = {
             subject: ev.subject,
             startTs: ts,
             endTs: ts,
+            activeStartMs: cumulativeActiveMs,
+            activeEndMs: cumulativeActiveMs,
+            activeDurationMs: 0,
             questionIds: new Set(),
           };
           subjectStints.push(currentStint);
@@ -333,35 +445,69 @@ export function deriveTelemetryStatsFromEvents(
       }
       case 'tab_hidden': {
         creditActiveSegment(ts);
+        if (!isTabHidden && !isSessionPaused) {
+          pausedSinceTs = ts;
+        }
         isTabHidden = true;
         segmentStartTs = null;
         break;
       }
       case 'tab_visible': {
+        if (isTabHidden && !isSessionPaused && pausedSinceTs !== null && ts > pausedSinceTs) {
+          totalPausedMs += ts - pausedSinceTs;
+          pausedSinceTs = null;
+        }
         isTabHidden = false;
-        if (activeQ) {
+        if (activeQ && isClockRunning()) {
+          segmentStartTs = ts;
+        }
+        break;
+      }
+      case 'session_pause': {
+        creditActiveSegment(ts);
+        if (!isSessionPaused && !isTabHidden) {
+          pausedSinceTs = ts;
+        }
+        isSessionPaused = true;
+        segmentStartTs = null;
+        break;
+      }
+      case 'session_resume': {
+        if (isSessionPaused && !isTabHidden && pausedSinceTs !== null && ts > pausedSinceTs) {
+          totalPausedMs += ts - pausedSinceTs;
+          pausedSinceTs = null;
+        }
+        isSessionPaused = false;
+        if (ev.questionId) {
+          activeQ = ev.questionId;
+        }
+        if (activeQ && isClockRunning()) {
           segmentStartTs = ts;
         }
         break;
       }
       case 'answer_select':
       case 'answer_save': {
+        creditActiveSegment(ts);
         if (ev.questionId) {
           if (ev.previousValue && ev.value && ev.previousValue !== ev.value) {
             answerChangesByQuestion[ev.questionId] = (answerChangesByQuestion[ev.questionId] || 0) + 1;
           }
           if (ev.value && ev.value.trim() !== '') {
             lastAnsweredAtByQuestion[ev.questionId] = ts;
+            lastAnsweredActiveElapsedMsByQuestion[ev.questionId] = cumulativeActiveMs;
           }
         }
         break;
       }
       case 'answer_clear': {
+        creditActiveSegment(ts);
         if (ev.questionId) {
           if (ev.previousValue && ev.previousValue.trim() !== '') {
             answerChangesByQuestion[ev.questionId] = (answerChangesByQuestion[ev.questionId] || 0) + 1;
           }
           delete lastAnsweredAtByQuestion[ev.questionId];
+          delete lastAnsweredActiveElapsedMsByQuestion[ev.questionId];
         }
         break;
       }
@@ -369,13 +515,21 @@ export function deriveTelemetryStatsFromEvents(
         creditActiveSegment(ts);
         activeQ = null;
         segmentStartTs = null;
+        isSessionPaused = false;
+        isTabHidden = false;
         break;
       }
     }
   }
 
-  // Close trailing open segment if exam ended without explicit submit event
-  if (activeQ && segmentStartTs !== null && !isTabHidden && examEndTimeFallback && examEndTimeFallback > segmentStartTs) {
+  // Close trailing open segment if exam ended without explicit submit/leave event
+  if (
+    activeQ &&
+    segmentStartTs !== null &&
+    isClockRunning() &&
+    examEndTimeFallback &&
+    examEndTimeFallback > segmentStartTs
+  ) {
     creditActiveSegment(examEndTimeFallback);
   }
 
@@ -384,6 +538,8 @@ export function deriveTelemetryStatsFromEvents(
     visitCountByQuestion,
     answerChangesByQuestion,
     lastAnsweredAtByQuestion,
+    lastAnsweredActiveElapsedMsByQuestion,
+    totalPausedMs,
     subjectStints,
   };
 }
@@ -556,6 +712,7 @@ export function deriveAttemptAnalytics(attempt: Attempt, test: Test): DerivedAtt
 
   const telemetry = deriveTelemetryStatsFromEvents(attempt.telemetryEvents, attempt.endTime);
   const hasEventTimes = Object.keys(telemetry.activeTimeMsByQuestion).length > 0;
+  const idealTimeByDifficulty = getIdealTimeByDifficulty(examType, durationMinutes, test.questions.length);
 
   let attempted = 0;
   let evaluatedAttempted = 0;
@@ -568,6 +725,7 @@ export function deriveAttemptAnalytics(attempt: Attempt, test: Test): DerivedAtt
   let marksLost = 0;
   let maxScore = 0;
 
+  let totalActiveTimeMs = 0;
   let totalActiveTimeSeconds = 0;
   let timeOnCorrectSeconds = 0;
   let timeOnIncorrectSeconds = 0;
@@ -656,7 +814,7 @@ export function deriveAttemptAnalytics(attempt: Attempt, test: Test): DerivedAtt
     const qMax = getQuestionMaxMarks(q, scheme);
     const qPenalty = getQuestionPenaltyMagnitude(q, scheme);
     const difficulty: DifficultyLevel = q.difficulty || 'medium';
-    const idealTimeSeconds = QUIZRR_CBT_BENCHMARKS.hardRules.idealTimeByDifficultySec[difficulty];
+    const idealTimeSeconds = idealTimeByDifficulty[difficulty];
 
     maxScore += qMax;
 
@@ -706,16 +864,18 @@ export function deriveAttemptAnalytics(attempt: Attempt, test: Test): DerivedAtt
 
     // Active time reconciliation: prefer raw telemetry event sum if available, fallback to stored activeTimeMs/timeSpentSeconds
     const eventMs = telemetry.activeTimeMsByQuestion[q.id];
-    const activeTimeSeconds =
+    const activeTimeMs =
       hasEventTimes && eventMs !== undefined
-        ? Math.round(eventMs / 1000)
+        ? Math.max(0, Math.round(eventMs))
         : resp?.activeTimeMs !== undefined
-          ? Math.round(resp.activeTimeMs / 1000)
-          : Math.round(resp?.timeSpentSeconds || 0);
+          ? Math.max(0, Math.round(resp.activeTimeMs))
+          : Math.max(0, Math.round((resp?.timeSpentSeconds || 0) * 1000));
+    const activeTimeSeconds = Math.round(activeTimeMs / 1000);
 
-    const visitCount = telemetry.visitCountByQuestion[q.id] ?? resp?.visitCount ?? (activeTimeSeconds > 0 ? 1 : 0);
+    const visitCount = telemetry.visitCountByQuestion[q.id] ?? resp?.visitCount ?? (activeTimeMs > 0 ? 1 : 0);
     const answerChangeCount = telemetry.answerChangesByQuestion[q.id] ?? resp?.answerChangeCount ?? 0;
 
+    totalActiveTimeMs += activeTimeMs;
     totalActiveTimeSeconds += activeTimeSeconds;
     totalAnswerChanges += answerChangeCount;
     subjectMap[q.subject].activeTimeSeconds += activeTimeSeconds;
@@ -832,6 +992,7 @@ export function deriveAttemptAnalytics(attempt: Attempt, test: Test): DerivedAtt
       earnedMarks,
       maxMarks: qMax,
       penaltyMarks,
+      activeTimeMs,
       activeTimeSeconds,
       idealTimeSeconds,
       visitCount,
@@ -940,13 +1101,21 @@ export function deriveAttemptAnalytics(attempt: Attempt, test: Test): DerivedAtt
   }));
 
   const rowById = new Map(questionRows.map((r) => [r.questionId, r]));
+  const hasActiveElapsedTimestamps =
+    Object.keys(telemetry.lastAnsweredActiveElapsedMsByQuestion).length > 0;
   const hasTimestamps = Object.keys(telemetry.lastAnsweredAtByQuestion).length > 0;
 
-  if (hasTimestamps) {
+  if (hasActiveElapsedTimestamps || hasTimestamps) {
     questionRows.forEach((row) => {
       if (!row.isAttempted) return;
+      const activeElapsedMs = telemetry.lastAnsweredActiveElapsedMsByQuestion[row.questionId];
       const ansTs = telemetry.lastAnsweredAtByQuestion[row.questionId];
-      const elapsedMin = ansTs ? Math.max(0, (ansTs - attempt.startTime) / 60000) : 0;
+      const elapsedMin =
+        activeElapsedMs !== undefined
+          ? Math.max(0, activeElapsedMs / 60000)
+          : ansTs
+            ? Math.max(0, (ansTs - attempt.startTime) / 60000)
+            : 0;
       const bucketIdx = Math.min(intervalCount - 1, Math.floor(elapsedMin / 30));
       const b = intervals[bucketIdx];
       b.attempted++;
@@ -976,17 +1145,16 @@ export function deriveAttemptAnalytics(attempt: Attempt, test: Test): DerivedAtt
     b.accuracy = evalCount > 0 ? Math.round((b.correct / evalCount) * 100) : 0;
   });
 
-  // Chronological Subject Movement blocks
+  // Chronological Subject Movement blocks (active-time anchored so paused/hidden gaps never distort durations)
   const subjectMovement: SubjectMovementBlock[] = [];
   if (telemetry.subjectStints.length > 0) {
     telemetry.subjectStints.forEach((stint, idx) => {
-      const startMinute = Math.max(0, Number(((stint.startTs - attempt.startTime) / 60000).toFixed(1)));
-      const endMinute = Math.max(startMinute, Number(((stint.endTs - attempt.startTime) / 60000).toFixed(1)));
+      const startMinute = Math.max(0, Number((stint.activeStartMs / 60000).toFixed(2)));
+      const endMinute = Math.max(startMinute, Number((stint.activeEndMs / 60000).toFixed(2)));
       let qAttempted = 0;
       let qCorrect = 0;
       let qIncorrect = 0;
       let netMarks = 0;
-      let durSec = 0;
 
       stint.questionIds.forEach((qId) => {
         const row = rowById.get(qId);
@@ -997,16 +1165,15 @@ export function deriveAttemptAnalytics(attempt: Attempt, test: Test): DerivedAtt
           else if (row.status === 'incorrect') qIncorrect++;
           netMarks += row.earnedMarks;
         }
-        durSec += row.activeTimeSeconds;
       });
 
-      const wallDur = Math.max(0, Math.round((stint.endTs - stint.startTs) / 1000));
+      const activeDurSec = Math.max(0, Math.round(stint.activeDurationMs / 1000));
       subjectMovement.push({
         order: idx + 1,
         subject: stint.subject,
         startMinute,
         endMinute,
-        durationSeconds: wallDur > 0 ? wallDur : durSec,
+        durationSeconds: activeDurSec,
         questionsVisited: stint.questionIds.size,
         questionsAttempted: qAttempted,
         correct: qCorrect,
@@ -1064,10 +1231,12 @@ export function deriveAttemptAnalytics(attempt: Attempt, test: Test): DerivedAtt
     scorePercentage,
     accuracy,
 
+    totalActiveTimeMs,
     totalActiveTimeSeconds,
     totalWallClockSeconds,
     avgTimePerAttemptedSeconds,
     avgTimePerQuestionSeconds,
+    moderateIdealTimeSeconds: idealTimeByDifficulty.medium,
     timeOnCorrectSeconds,
     timeOnIncorrectSeconds,
     timeOnUnattemptedSeconds,

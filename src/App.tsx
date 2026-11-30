@@ -36,6 +36,8 @@ import {
   AlertCircle,
   BarChart3,
   FileCode2,
+  Play,
+  Clock,
 } from 'lucide-react';
 
 export default function App() {
@@ -47,6 +49,7 @@ export default function App() {
   // Active CBT & Review Modes
   const [activeAttempt, setActiveAttempt] = useState<Attempt | null>(null);
   const [activeReviewAttempt, setActiveReviewAttempt] = useState<Attempt | null>(null);
+  const [latestSubmittedAttemptId, setLatestSubmittedAttemptId] = useState<string | null>(null);
 
   // Exam Launch Configuration
   const [examTest, setExamTest] = useState<Test | null>(null);
@@ -82,7 +85,7 @@ export default function App() {
     async function loadData() {
       try {
         const hasSeededV3 = localStorage.getItem('seeded_jee_atlas_v3') === 'true';
-        const hasSeededPastPapersV4 = localStorage.getItem('seeded_real_past_papers_v4') === 'true';
+        const hasSeededFullPapersV5 = localStorage.getItem('seeded_full_past_papers_v5') === 'true';
         let loadedTests = await getAllTests();
         let loadedAttempts = await getAllAttempts();
         let mutated = false;
@@ -112,16 +115,15 @@ export default function App() {
           }
         }
 
-        if (!hasSeededPastPapersV4) {
-          const existingIds = new Set(loadedTests.map((t) => t.id));
+        if (!hasSeededFullPapersV5) {
           const pastPaperTests = buildRealPastPaperTests();
           for (const pt of pastPaperTests) {
-            if (!existingIds.has(pt.id) && pt.questions.length > 0) {
+            if (pt.questions.length > 0) {
               await saveTest(pt);
               mutated = true;
             }
           }
-          localStorage.setItem('seeded_real_past_papers_v4', 'true');
+          localStorage.setItem('seeded_full_past_papers_v5', 'true');
         }
 
         if (mutated) {
@@ -193,6 +195,7 @@ export default function App() {
 
   const handleExamSubmitted = async (finishedAttempt: Attempt) => {
     await refreshState();
+    setLatestSubmittedAttemptId(finishedAttempt.id);
     setActiveAttempt(null);
     setExamTest(null);
     setExamScheme(null);
@@ -200,6 +203,21 @@ export default function App() {
     setActiveReviewAttempt(null);
     setActiveTab('analytics');
     showNotification('success', 'Exam submitted! Full reconciled analysis is ready.');
+  };
+
+  const handleResumePausedAttempt = (paused: Attempt) => {
+    const matchedTest = tests.find((t) => t.id === paused.testId);
+    if (!matchedTest) {
+      showNotification('error', 'The test paper for this paused session is no longer available.');
+      return;
+    }
+    const fallbackPreset =
+      EXAM_PRESETS[paused.examConfig?.examType || 'jee-main'] || EXAM_PRESETS['jee-main'];
+    setExamTest(matchedTest);
+    setExamScheme(paused.markingScheme);
+    setExamConfig(paused.examConfig || matchedTest.examConfig || fallbackPreset.config);
+    setExamCandidateName(paused.candidateName);
+    setActiveAttempt(paused);
   };
 
   const handleAttemptUpdated = (updated: Attempt) => {
@@ -284,6 +302,7 @@ export default function App() {
   }
 
   const submittedCount = attempts.filter((a) => a.isSubmitted).length;
+  const pausedAttempt = attempts.find((a) => !a.isSubmitted) || null;
 
   return (
     <div className="min-h-screen bg-[#0E1117] text-slate-100 flex flex-col font-sans" id="app-portal-wrapper">
@@ -404,7 +423,47 @@ export default function App() {
 
       {/* Main Content Workspace */}
       <main className="flex-1 py-6 px-4 sm:px-6">
-        <div className="max-w-[1440px] mx-auto">
+        <div className="max-w-[1440px] mx-auto space-y-5">
+          {pausedAttempt && !activeReviewAttempt && (
+            <div
+              data-testid="paused-session-banner"
+              className="bg-[#161C29] border border-[#89B4FA]/35 rounded-xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-4 shadow-lg"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-lg bg-[#89B4FA]/15 text-[#89B4FA] flex items-center justify-center shrink-0">
+                  <Clock className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-white truncate">
+                    Paused CBT Session: {pausedAttempt.testName}
+                  </div>
+                  <div className="text-[11px] text-slate-400 font-mono tabular-nums">
+                    {pausedAttempt.candidateName} · {Math.floor(pausedAttempt.timeLeftSeconds / 60)}m{' '}
+                    {String(pausedAttempt.timeLeftSeconds % 60).padStart(2, '0')}s remaining · Active time paused cleanly
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  data-testid="resume-paused-btn"
+                  onClick={() => handleResumePausedAttempt(pausedAttempt)}
+                  className="px-4 py-2 rounded-lg bg-[#89B4FA] hover:bg-[#74a5f8] text-slate-950 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+                >
+                  <Play className="w-3.5 h-3.5 fill-current" />
+                  Resume Exam
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAttemptToDelete(pausedAttempt.id)}
+                  className="px-3 py-2 rounded-lg bg-[#11151E] border border-white/10 hover:border-rose-500/40 text-slate-300 hover:text-rose-400 text-xs font-semibold transition cursor-pointer whitespace-nowrap"
+                >
+                  Discard
+                </button>
+              </div>
+            </div>
+          )}
+
           {activeReviewAttempt ? (
             <AttemptReview
               attempt={activeReviewAttempt}
@@ -432,10 +491,14 @@ export default function App() {
             <AnalyticsDashboard
               attempts={attempts}
               tests={tests}
+              initialSelectedAttemptId={latestSubmittedAttemptId}
               onReviewAttempt={(att) => setActiveReviewAttempt(att)}
               onDeleteAttempt={(id) => setAttemptToDelete(id)}
               onLaunchPractice={() => setActiveTab('arena')}
               onAttemptUpdated={handleAttemptUpdated}
+              onReportDownloaded={(filename) =>
+                showNotification('success', `Downloaded analysis report: ${filename}`)
+              }
             />
           )}
         </div>

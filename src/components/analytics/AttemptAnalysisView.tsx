@@ -165,7 +165,7 @@ export const AttemptAnalysisView: React.FC<AttemptAnalysisViewProps> = ({ analyt
           <div>
             <h3 className="text-sm font-bold text-white">Time-vs-Outcome Quadrant Map</h3>
             <p className="text-xs text-slate-400 mt-0.5">
-              Each point represents one question plotted by active seconds spent vs. outcome (vertical dashed line = 135s moderate ideal threshold)
+              Each point represents one question plotted by active seconds spent vs. outcome (vertical dashed line = {analytics.moderateIdealTimeSeconds}s moderate ideal threshold for {analytics.examLabel})
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-400">
@@ -211,7 +211,12 @@ export const AttemptAnalysisView: React.FC<AttemptAnalysisViewProps> = ({ analyt
                 width={66}
               />
               <ZAxis range={[65, 65]} />
-              <ReferenceLine x={135} stroke="#89B4FA" strokeDasharray="4 4" strokeOpacity={0.55} />
+              <ReferenceLine
+                x={analytics.moderateIdealTimeSeconds}
+                stroke="#89B4FA"
+                strokeDasharray="4 4"
+                strokeOpacity={0.55}
+              />
               <Tooltip
                 cursor={{ strokeDasharray: '3 3', stroke: 'rgba(255,255,255,0.2)' }}
                 content={({ active, payload }) => {

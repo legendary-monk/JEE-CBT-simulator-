@@ -31,6 +31,7 @@ function getSubjectColor(subject: string): { text: string; short: string } {
   if (s.includes('math')) return { text: 'text-[#60A5FA]', short: 'Math Score' };
   if (s.includes('phys')) return { text: 'text-[#34D399]', short: 'Phy Score' };
   if (s.includes('chem')) return { text: 'text-[#FB923C]', short: 'Chem Score' };
+  if (s.includes('eng') || s.includes('logic')) return { text: 'text-[#C084FC]', short: 'Eng & LR' };
   return { text: 'text-indigo-300', short: `${subject} Score` };
 }
 
@@ -102,9 +103,13 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             </div>
           </div>
 
-          {/* Inline Subject Mini-Scores (matching Quizrr Math / Phy / Chem layout) */}
-          <div className="mt-7 pt-4 border-t border-white/[0.07] grid grid-cols-3 gap-4">
-            {orderedSubjects.slice(0, 3).map((sub) => {
+          {/* Inline Subject Mini-Scores (adapts cleanly for 3-subject JEE/KCET or 4-subject BITSAT) */}
+          <div
+            className={`mt-7 pt-4 border-t border-white/[0.07] grid gap-4 ${
+              orderedSubjects.length >= 4 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'
+            }`}
+          >
+            {orderedSubjects.map((sub) => {
               const style = getSubjectColor(sub.subject);
               return (
                 <div key={sub.subject} className="min-w-0">

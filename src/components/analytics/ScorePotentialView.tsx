@@ -213,7 +213,15 @@ export const ScorePotentialView: React.FC<ScorePotentialViewProps> = ({ analytic
               className="w-full accent-[#89B4FA] cursor-pointer"
             />
             <p className="text-[11px] text-slate-400">
-              Each prevented error yields a full +5 mark swing in +4/−1 exams ({analytics.incorrect} total wrong answers).
+              {(() => {
+                const sample = analytics.questions[0];
+                const pos = sample?.maxMarks ?? 4;
+                const neg =
+                  analytics.questions.find((q) => q.status === 'incorrect')?.penaltyMarks ??
+                  (analytics.examType === 'kcet' ? 0 : 1);
+                const swing = pos + neg;
+                return `Each prevented error yields a +${swing} mark swing (+${pos}/${neg > 0 ? `−${neg}` : '0'} · ${analytics.incorrect} total wrong answers).`;
+              })()}
             </p>
           </div>
 

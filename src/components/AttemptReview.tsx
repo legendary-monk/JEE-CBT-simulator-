@@ -3,11 +3,11 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { Attempt, ErrorTag, Question } from '../types';
 import { LatexRenderer } from './LatexRenderer';
 import { saveAttempt } from '../db';
-import { isResponseCommittedAttempt } from '../utils/analyticsEngine';
+import { deriveTelemetryStatsFromEvents, isResponseCommittedAttempt } from '../utils/analyticsEngine';
 import { Check, X, CheckCircle2, AlertCircle, ThumbsUp, ArrowLeft, Tag } from 'lucide-react';
 
 interface AttemptReviewProps {
@@ -36,8 +36,10 @@ export const AttemptReview: React.FC<AttemptReviewProps> = ({
   const [selectedQuestionId, setSelectedQuestionId] = useState<string>(testQuestions[0]?.id || '');
   const [filterMode, setFilterMode] = useState<'all' | 'incorrect' | 'unattempted' | 'correct'>('all');
 
-  const currentQuestion = testQuestions.find((q) => q.id === selectedQuestionId) || testQuestions[0];
-  const currentResponse = currentQuestion ? attempt.responses[currentQuestion.id] : undefined;
+  const telemetryStats = useMemo(
+    () => deriveTelemetryStatsFromEvents(attempt.telemetryEvents, attempt.endTime),
+    [attempt.telemetryEvents, attempt.endTime]
+  );
 
   const filteredQuestions = useMemo(() => {
     return testQuestions.filter((q) => {
@@ -49,6 +51,25 @@ export const AttemptReview: React.FC<AttemptReviewProps> = ({
       return !committed;
     });
   }, [testQuestions, attempt.responses, filterMode]);
+
+  useEffect(() => {
+    if (filteredQuestions.length > 0 && !filteredQuestions.some((q) => q.id === selectedQuestionId)) {
+      setSelectedQuestionId(filteredQuestions[0].id);
+    }
+  }, [filteredQuestions, selectedQuestionId]);
+
+  const currentQuestion =
+    filteredQuestions.find((q) => q.id === selectedQuestionId) ||
+    filteredQuestions[0] ||
+    testQuestions[0];
+  const currentResponse = currentQuestion ? attempt.responses[currentQuestion.id] : undefined;
+  const reconciledActiveSeconds = useMemo(() => {
+    if (!currentQuestion) return 0;
+    const evMs = telemetryStats.activeTimeMsByQuestion[currentQuestion.id];
+    if (evMs !== undefined) return Math.round(evMs / 1000);
+    if (currentResponse?.activeTimeMs !== undefined) return Math.round(currentResponse.activeTimeMs / 1000);
+    return Math.round(currentResponse?.timeSpentSeconds || 0);
+  }, [currentQuestion, currentResponse, telemetryStats]);
 
   const handleTagError = (tag: ErrorTag | null) => {
     if (!currentQuestion || !currentResponse) return;
@@ -192,7 +213,7 @@ export const AttemptReview: React.FC<AttemptReviewProps> = ({
                 </div>
                 <div className="flex items-center gap-4 text-xs font-mono tabular-nums">
                   <span className="text-slate-400">
-                    Time: <strong className="text-slate-100">{currentResponse.timeSpentSeconds}s</strong>
+                    Time: <strong className="text-slate-100">{reconciledActiveSeconds}s</strong>
                   </span>
                   <span
                     className={`font-bold ${

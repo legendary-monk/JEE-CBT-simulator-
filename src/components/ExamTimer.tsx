@@ -28,17 +28,24 @@ function formatHHMMSS(seconds: number): string {
  */
 export const ExamTimer: React.FC<ExamTimerProps> = React.memo(
   ({ examEndTimestamp, paused = false, onTimeUp, onTickSyncRef }) => {
-    const computeRemaining = () => Math.max(0, Math.round((examEndTimestamp - Date.now()) / 1000));
-    const [remaining, setRemaining] = useState<number>(computeRemaining);
+    const computeRemaining = (deadline: number) =>
+      Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+    const [remaining, setRemaining] = useState<number>(() => computeRemaining(examEndTimestamp));
     const firedRef = useRef(false);
     const onTimeUpRef = useRef(onTimeUp);
     onTimeUpRef.current = onTimeUp;
 
     useEffect(() => {
+      if (examEndTimestamp > Date.now()) {
+        firedRef.current = false;
+      }
+    }, [examEndTimestamp]);
+
+    useEffect(() => {
       if (paused || examEndTimestamp <= 0) return;
 
       const update = () => {
-        const secs = computeRemaining();
+        const secs = computeRemaining(examEndTimestamp);
         if (onTickSyncRef) onTickSyncRef.current = secs;
         setRemaining(secs);
         if (secs <= 0 && !firedRef.current) {
@@ -48,7 +55,7 @@ export const ExamTimer: React.FC<ExamTimerProps> = React.memo(
       };
 
       update();
-      const id = window.setInterval(update, 1000);
+      const id = window.setInterval(update, 500);
       const onVis = () => {
         if (document.visibilityState === 'visible') update();
       };

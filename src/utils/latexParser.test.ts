@@ -125,46 +125,86 @@ test('parses scientific notation and checks numerical match with tolerance', () 
   assert.equal(isNumericalMatch('1.6e-3', 0.0015, 0.00005), false);
 });
 
-import { REAL_PAST_PAPERS } from '../data/pastPapers';
+import { FULL_PAST_PAPERS, serializeTestToTex } from '../data/pastPapers';
 
-test('all 8 real past papers (2 per exam) compile cleanly with zero errors and valid KaTeX', () => {
-  assert.equal(REAL_PAST_PAPERS.length, 8);
+test('all 8 full-length past papers (896 Qs total) match official blueprints, have unique questions, and compile with zero LaTeX/KaTeX errors', () => {
+  assert.equal(FULL_PAST_PAPERS.length, 8);
 
+  const expectedCounts: Record<string, number> = {
+    'past-jee-main-2024-27s1': 75,
+    'past-jee-main-2023-06apr-s1': 75,
+    'past-bitsat-2024-s1': 142,
+    'past-bitsat-2023-s1': 142,
+    'past-kcet-2024': 180,
+    'past-kcet-2023': 180,
+    'past-jee-adv-2024-p1': 51,
+    'past-jee-adv-2023-p1': 51,
+  };
+
+  let grandTotal = 0;
   const countsByExam: Record<string, number> = {};
-  for (const seed of REAL_PAST_PAPERS) {
-    countsByExam[seed.examPreset] = (countsByExam[seed.examPreset] || 0) + 1;
-    const parsed = parseTexFile(seed.tex);
 
+  for (const paper of FULL_PAST_PAPERS) {
+    const preset = paper.examConfig?.examType || 'custom';
+    countsByExam[preset] = (countsByExam[preset] || 0) + 1;
+    grandTotal += paper.questions.length;
+
+    assert.equal(
+      paper.questions.length,
+      expectedCounts[paper.id],
+      `Paper ${paper.id} expected ${expectedCounts[paper.id]} Qs, got ${paper.questions.length}`
+    );
+
+    // Ensure zero duplicate question stems inside any paper
+    const uniqueBodies = new Set(paper.questions.map((q) => q.body.trim()));
+    assert.equal(
+      uniqueBodies.size,
+      paper.questions.length,
+      `Paper ${paper.id} contains duplicate question stems`
+    );
+
+    // Subject & bonus invariants
+    if (preset === 'jee-main') {
+      assert.equal(paper.questions.filter((q) => q.subject === 'Physics').length, 25);
+      assert.equal(paper.questions.filter((q) => q.subject === 'Chemistry').length, 25);
+      assert.equal(paper.questions.filter((q) => q.subject === 'Mathematics').length, 25);
+      assert.equal(paper.questions.filter((q) => q.answerType === 'numerical').length, 15);
+    } else if (preset === 'jee-advanced') {
+      assert.equal(paper.questions.filter((q) => q.subject === 'Physics').length, 17);
+      assert.equal(paper.questions.filter((q) => q.subject === 'Chemistry').length, 17);
+      assert.equal(paper.questions.filter((q) => q.subject === 'Mathematics').length, 17);
+      assert.equal(paper.questions.filter((q) => q.answerType === 'numerical').length, 18);
+    } else if (preset === 'bitsat') {
+      assert.equal(paper.examConfig?.hasBonusSection, true);
+      assert.equal(paper.questions.filter((q) => q.isBonus).length, 12);
+      assert.equal(paper.questions.filter((q) => !q.isBonus).length, 130);
+    } else if (preset === 'kcet') {
+      assert.equal(paper.defaultMarkingScheme?.mcqNegative, 0);
+      assert.equal(paper.questions.filter((q) => q.subject === 'Physics').length, 60);
+      assert.equal(paper.questions.filter((q) => q.subject === 'Chemistry').length, 60);
+      assert.equal(paper.questions.filter((q) => q.subject === 'Mathematics').length, 60);
+    }
+
+    // Round-trip strict LaTeX + KaTeX syntax compilation on ALL 896 questions
+    const tex = serializeTestToTex(paper);
+    const parsed = parseTexFile(tex);
     assert.equal(
       parsed.errors.length,
       0,
-      `Paper ${seed.id} had parse errors: ${parsed.errors.join(' | ')}`
-    );
-    assert.ok(
-      parsed.questions.length >= 12,
-      `Paper ${seed.id} expected >= 12 questions, got ${parsed.questions.length}`
+      `Paper ${paper.id} failed LaTeX/KaTeX strict parse: ${parsed.errors.slice(0, 5).join(' | ')}`
     );
     assert.equal(
-      parsed.examConfig?.examType,
-      seed.examPreset,
-      `Paper ${seed.id} examType mismatch`
+      parsed.questions.length,
+      paper.questions.length,
+      `Round-trip question count mismatch on ${paper.id}`
     );
-
-    if (seed.examPreset === 'bitsat') {
-      assert.equal(parsed.examConfig?.hasBonusSection, true, `${seed.id} should enable BITSAT bonus section`);
-      assert.ok(
-        parsed.questions.some((q) => q.isBonus),
-        `${seed.id} should contain bonus questions`
-      );
-    }
-    if (seed.examPreset === 'kcet') {
-      assert.equal(parsed.markingScheme?.mcqNegative, 0, `${seed.id} KCET must have 0 negative marking`);
-    }
   }
 
+  assert.equal(grandTotal, 896);
   assert.equal(countsByExam['jee-main'], 2);
   assert.equal(countsByExam['bitsat'], 2);
   assert.equal(countsByExam['kcet'], 2);
   assert.equal(countsByExam['jee-advanced'], 2);
 });
+
 

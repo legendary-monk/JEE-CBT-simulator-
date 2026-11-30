@@ -164,3 +164,61 @@ test('JEE Main 2026 Atlas percentile estimator matches PDF ground truth curves',
   const p140 = estimateJeePercentile(140, 300);
   assert.ok(p140.meanPercentile > 97.5 && p140.meanPercentile < 98.5);
 });
+
+test('telemetry isolates session_pause/session_resume and prevents double-counting on subject_switch and StrictMode duplicate enters', () => {
+  const base = 1700000000000;
+  const events: TelemetryEvent[] = [
+    { type: 'exam_start', timestamp: base },
+    // Simulate React StrictMode duplicate question_enter 15ms apart
+    { type: 'question_enter', timestamp: base, questionId: 'Q1', subject: 'Physics' },
+    { type: 'question_enter', timestamp: base + 15, questionId: 'Q1', subject: 'Physics' },
+    // Spend 12s on Q1, then pause for 2 full hours (7,200,000ms)
+    { type: 'question_leave', timestamp: base + 12_000, questionId: 'Q1', subject: 'Physics' },
+    { type: 'session_pause', timestamp: base + 12_000, questionId: 'Q1', subject: 'Physics' },
+    { type: 'session_resume', timestamp: base + 7_212_000, questionId: 'Q1', subject: 'Physics' },
+    { type: 'question_enter', timestamp: base + 7_212_000, questionId: 'Q1', subject: 'Physics' },
+    // Spend 8s more on Q1 after resume -> Q1 total must be exactly 20,000ms (NOT 7,220,000ms!)
+    { type: 'subject_switch', timestamp: base + 7_220_000, questionId: 'Q2', subject: 'Chemistry' },
+    { type: 'question_leave', timestamp: base + 7_220_000, questionId: 'Q1', subject: 'Physics' },
+    { type: 'question_enter', timestamp: base + 7_220_000, questionId: 'Q2', subject: 'Chemistry' },
+    // Spend 15s on Q2, save answer at active elapsed 35s
+    { type: 'answer_save', timestamp: base + 7_235_000, questionId: 'Q2', value: 'Q2-opt-0' },
+    { type: 'question_leave', timestamp: base + 7_235_000, questionId: 'Q2', subject: 'Chemistry' },
+    { type: 'exam_submit', timestamp: base + 7_235_000 },
+  ];
+
+  const stats = deriveTelemetryStatsFromEvents(events);
+  assert.equal(stats.activeTimeMsByQuestion['Q1'], 20_000);
+  assert.equal(stats.activeTimeMsByQuestion['Q2'], 15_000);
+  // StrictMode duplicate enter must NOT inflate visit count
+  assert.equal(stats.visitCountByQuestion['Q1'], 2); // initial visit + post-resume visit
+  assert.equal(stats.visitCountByQuestion['Q2'], 1);
+  // Active elapsed time at Q2 answer save must exclude the 2-hour pause (20s + 15s = 35s)
+  assert.equal(stats.lastAnsweredActiveElapsedMsByQuestion['Q2'], 35_000);
+  // Subject stints must exclude the 2-hour pause gap
+  assert.equal(stats.subjectStints.length, 2);
+  assert.equal(stats.subjectStints[0].subject, 'Physics');
+  assert.equal(stats.subjectStints[0].activeDurationMs, 20_000);
+  assert.equal(stats.subjectStints[1].subject, 'Chemistry');
+  assert.equal(stats.subjectStints[1].activeDurationMs, 15_000);
+});
+
+test('exam-calibrated ideal time thresholds adapt cleanly for BITSAT, KCET, and JEE Main', async () => {
+  const { getIdealTimeByDifficulty } = await import('./analyticsEngine');
+  assert.deepEqual(getIdealTimeByDifficulty('jee-main', 180, 75), {
+    easy: 75,
+    medium: 135,
+    hard: 210,
+  });
+  assert.deepEqual(getIdealTimeByDifficulty('bitsat', 180, 130), {
+    easy: 45,
+    medium: 80,
+    hard: 120,
+  });
+  assert.deepEqual(getIdealTimeByDifficulty('kcet', 180, 180), {
+    easy: 45,
+    medium: 75,
+    hard: 110,
+  });
+});
+

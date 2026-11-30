@@ -18,9 +18,11 @@ import {
   BookOpen,
   Trash2,
   Play,
+  Download,
 } from 'lucide-react';
 import { Attempt, ErrorTag, Test } from '../types';
 import { deriveAttemptAnalytics } from '../utils/analyticsEngine';
+import { downloadAnalysisReport } from '../utils/reportExporter';
 import { saveAttempt } from '../db';
 
 import { OverviewView } from './analytics/OverviewView';
@@ -35,10 +37,12 @@ import { ShiftMatrixModal } from './analytics/ShiftMatrixModal';
 interface AnalyticsDashboardProps {
   attempts: Attempt[];
   tests: Test[];
+  initialSelectedAttemptId?: string | null;
   onReviewAttempt: (attempt: Attempt) => void;
   onDeleteAttempt: (attemptId: string) => void;
   onLaunchPractice: () => void;
   onAttemptUpdated: (updated: Attempt) => void;
+  onReportDownloaded?: (filename: string) => void;
 }
 
 type SectionKey =
@@ -67,10 +71,12 @@ const NAV_ITEMS: {
 export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
   attempts,
   tests,
+  initialSelectedAttemptId = null,
   onReviewAttempt,
   onDeleteAttempt,
   onLaunchPractice,
   onAttemptUpdated,
+  onReportDownloaded,
 }) => {
   const submittedAttempts = useMemo(
     () => attempts.filter((a) => a.isSubmitted),
@@ -78,13 +84,20 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
   );
 
   const [selectedAttemptId, setSelectedAttemptId] = useState<string>(
-    submittedAttempts[0]?.id || ''
+    initialSelectedAttemptId || submittedAttempts[0]?.id || ''
   );
   const [activeSection, setActiveSection] = useState<SectionKey>('overview');
   const [viewMode, setViewMode] = useState<'personal' | 'comparative'>('personal');
   const [shiftMatrixOpen, setShiftMatrixOpen] = useState(false);
 
-  // Keep selected attempt valid if attempts list updates (e.g., new submission or deletion)
+  // Sync whenever a freshly submitted attempt arrives
+  useEffect(() => {
+    if (initialSelectedAttemptId && submittedAttempts.some((a) => a.id === initialSelectedAttemptId)) {
+      setSelectedAttemptId(initialSelectedAttemptId);
+    }
+  }, [initialSelectedAttemptId, submittedAttempts]);
+
+  // Keep selected attempt valid if attempts list updates (e.g., deletion)
   useEffect(() => {
     if (submittedAttempts.length === 0) {
       setSelectedAttemptId('');
@@ -168,6 +181,18 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
               <ArrowLeft className="w-4 h-4" />
             </button>
             <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                data-testid="download-report-btn"
+                onClick={() => {
+                  const filename = downloadAnalysisReport(analytics, activeAttempt);
+                  if (onReportDownloaded) onReportDownloaded(filename);
+                }}
+                className="px-2.5 py-1.5 rounded-lg bg-[#1B2231] hover:bg-white/10 border border-white/[0.08] text-xs font-semibold text-[#5EEAD4] flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+                title="Download self-contained HTML report (Print / Save as PDF ready)"
+              >
+                <Download className="w-3.5 h-3.5" /> Report
+              </button>
               <button
                 type="button"
                 onClick={() => onReviewAttempt(activeAttempt)}

@@ -148,13 +148,21 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
   const [multiTabConflict, setMultiTabConflict] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [textSize, setTextSize] = useState<'sm' | 'base' | 'lg'>('base');
-  const [bonusUnlocked, setBonusUnlocked] = useState(false);
-
-  const [examEndTimestamp, setExamEndTimestamp] = useState<number>(
-    resumeAttempt?.examEndTimestamp || Date.now() + durationSeconds * 1000
+  const [bonusUnlocked, setBonusUnlocked] = useState<boolean>(() =>
+    Boolean(resumeAttempt?.telemetryEvents?.some((ev) => ev.type === 'bonus_unlocked'))
   );
 
+  const [examEndTimestamp, setExamEndTimestamp] = useState<number>(() => {
+    if (resumeAttempt) {
+      const remaining = Math.max(1, resumeAttempt.timeLeftSeconds ?? durationSeconds);
+      return Date.now() + remaining * 1000;
+    }
+    return Date.now() + durationSeconds * 1000;
+  });
+
   // Refs for zero-lag telemetry & persistence (never trigger React re-renders every second)
+  const isStartedRef = useRef<boolean>(Boolean(resumeAttempt));
+  const examEndTimestampRef = useRef<number>(examEndTimestamp);
   const attemptIdRef = useRef<string>(resumeAttempt?.id || (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2)));
   const startTimeRef = useRef<number>(resumeAttempt?.startTime || Date.now());
   const timeLeftRef = useRef<number>(resumeAttempt?.timeLeftSeconds ?? durationSeconds);
@@ -162,11 +170,23 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
   const activeSubjectRef = useRef<string>(activeSubject);
   const questionEnteredAtRef = useRef<number | null>(null);
   const isTabHiddenRef = useRef<boolean>(false);
+  const isPausedRef = useRef<boolean>(false);
+  const resumeLoggedRef = useRef<boolean>(false);
   const telemetryRef = useRef<TelemetryEvent[]>(resumeAttempt?.telemetryEvents ? [...resumeAttempt.telemetryEvents] : []);
   const dirtyRef = useRef<boolean>(false);
   const hasSubmittedRef = useRef<boolean>(false);
   const tabSwitchCountRef = useRef<number>(resumeAttempt?.tabSwitchCount || 0);
   const lastViolationRef = useRef<number>(0);
+
+  // Dedicated authoritative activeTimeMs map — never overwritten by React setResponses updates
+  const activeTimeMsRef = useRef<Record<string, number>>((() => {
+    const initial: Record<string, number> = {};
+    for (const q of test.questions) {
+      const existing = resumeAttempt?.responses[q.id];
+      initial[q.id] = existing?.activeTimeMs ?? (existing ? existing.timeSpentSeconds * 1000 : 0);
+    }
+    return initial;
+  })());
 
   // Initialize responses synchronously
   const buildInitialResponses = useCallback((): Record<string, QuestionResponse> => {
@@ -219,12 +239,11 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
   const [tabSwitchCount, _setTabSwitchCount] = useState<number>(resumeAttempt?.tabSwitchCount || 0);
 
   const setResponses = useCallback((updater: React.SetStateAction<Record<string, QuestionResponse>>) => {
-    _setResponses((prev) => {
-      const next = typeof updater === 'function' ? updater(prev) : updater;
-      responsesRef.current = next;
-      dirtyRef.current = true;
-      return next;
-    });
+    const prev = responsesRef.current;
+    const next = typeof updater === 'function' ? updater(prev) : updater;
+    responsesRef.current = next;
+    dirtyRef.current = true;
+    _setResponses(next);
   }, []);
 
   useEffect(() => {
@@ -235,6 +254,10 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
     activeSubjectRef.current = activeSubject;
   }, [activeSubject]);
 
+  useEffect(() => {
+    examEndTimestampRef.current = examEndTimestamp;
+  }, [examEndTimestamp]);
+
   const pushTelemetry = useCallback((event: Omit<TelemetryEvent, 'timestamp'>, customTs?: number) => {
     telemetryRef.current.push({
       ...event,
@@ -244,44 +267,42 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
   }, []);
 
   /**
-   * Commits elapsed active ms on the current question into responsesRef WITHOUT forcing a React re-render
-   * unless `syncState` is true.
+   * Commits elapsed active ms on the current question into activeTimeMsRef WITHOUT triggering
+   * a React re-render or risking clobbering by batched setResponses state transitions.
    */
-  const commitActiveQuestionElapsed = useCallback((now: number, syncState = false) => {
+  const commitActiveQuestionElapsed = useCallback((now: number) => {
     const qId = currentQuestionIdRef.current;
     const enteredAt = questionEnteredAtRef.current;
-    if (!qId || enteredAt === null || isTabHiddenRef.current || now <= enteredAt) return;
+    if (!qId || enteredAt === null || isTabHiddenRef.current || isPausedRef.current || now <= enteredAt) return;
 
     const deltaMs = now - enteredAt;
     questionEnteredAtRef.current = now;
-
-    const entry = responsesRef.current[qId];
-    if (!entry) return;
-
-    const nextActiveMs = (entry.activeTimeMs ?? entry.timeSpentSeconds * 1000) + deltaMs;
-    const updatedEntry: QuestionResponse = {
-      ...entry,
-      activeTimeMs: nextActiveMs,
-      timeSpentSeconds: Math.round(nextActiveMs / 1000),
-    };
-
-    responsesRef.current = {
-      ...responsesRef.current,
-      [qId]: updatedEntry,
-    };
+    activeTimeMsRef.current[qId] = (activeTimeMsRef.current[qId] || 0) + deltaMs;
     dirtyRef.current = true;
+  }, []);
 
-    if (syncState) {
-      _setResponses(responsesRef.current);
+  /**
+   * Merges the latest authoritative per-question activeTimeMs into responsesRef snapshot.
+   */
+  const buildMergedResponses = useCallback((): Record<string, QuestionResponse> => {
+    const merged: Record<string, QuestionResponse> = {};
+    for (const [qId, entry] of Object.entries(responsesRef.current) as [string, QuestionResponse][]) {
+      const ms = Math.max(0, Math.round(activeTimeMsRef.current[qId] ?? entry.activeTimeMs ?? entry.timeSpentSeconds * 1000));
+      merged[qId] = {
+        ...entry,
+        activeTimeMs: ms,
+        timeSpentSeconds: Math.round(ms / 1000),
+      };
     }
+    return merged;
   }, []);
 
   const flushToStorage = useCallback(
-    (forceHeartbeat = false) => {
-      if (!isStarted || multiTabConflict || hasSubmittedRef.current) return;
+    (forceHeartbeat = false): Promise<void> => {
+      if (!isStartedRef.current || multiTabConflict || hasSubmittedRef.current) return Promise.resolve();
       const now = Date.now();
-      commitActiveQuestionElapsed(now, false);
-      if (!dirtyRef.current && !forceHeartbeat) return;
+      commitActiveQuestionElapsed(now);
+      if (!dirtyRef.current && !forceHeartbeat) return Promise.resolve();
 
       const snapshotAttempt: Attempt = {
         id: attemptIdRef.current,
@@ -291,11 +312,11 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
         startTime: startTimeRef.current,
         endTime: null,
         timeLeftSeconds: timeLeftRef.current,
-        examEndTimestamp,
-        responses: responsesRef.current,
+        examEndTimestamp: examEndTimestampRef.current,
+        responses: buildMergedResponses(),
         markingScheme,
         examConfig,
-        telemetryEvents: telemetryRef.current,
+        telemetryEvents: [...telemetryRef.current],
         lastActiveQuestionId: currentQuestionIdRef.current,
         isSubmitted: false,
         tabSwitchCount: tabSwitchCountRef.current,
@@ -303,13 +324,13 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
         lastHeartbeatAt: now,
       };
 
-      saveAttempt(snapshotAttempt)
+      return saveAttempt(snapshotAttempt)
         .then(() => {
           dirtyRef.current = false;
         })
         .catch((err) => console.error('IndexedDB flush failed:', err));
     },
-    [isStarted, multiTabConflict, commitActiveQuestionElapsed, test.id, test.name, candidateName, examEndTimestamp, markingScheme, examConfig]
+    [multiTabConflict, commitActiveQuestionElapsed, buildMergedResponses, test.id, test.name, candidateName, markingScheme, examConfig]
   );
 
   // Register multi-tab lease
@@ -333,26 +354,58 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
     return () => window.removeEventListener('storage', onStorage);
   }, [resumeAttempt]);
 
-  // If resumed immediately, begin active question clock & log enter
+  // If resumed immediately, begin active question clock & log session_resume cleanly (StrictMode-safe)
   useEffect(() => {
-    if (resumeAttempt && !multiTabConflict && currentQuestionIdRef.current) {
+    if (resumeAttempt && !multiTabConflict && currentQuestionIdRef.current && !resumeLoggedRef.current) {
+      resumeLoggedRef.current = true;
       const now = Date.now();
+      const restoredDeadline = now + Math.max(1, resumeAttempt.timeLeftSeconds ?? durationSeconds) * 1000;
+      setExamEndTimestamp(restoredDeadline);
+      examEndTimestampRef.current = restoredDeadline;
+      isPausedRef.current = false;
       questionEnteredAtRef.current = now;
-      pushTelemetry(
-        {
-          type: 'question_enter',
-          questionId: currentQuestionIdRef.current,
-          subject: activeSubjectRef.current,
-        },
-        now
-      );
+
+      const lastEv = telemetryRef.current[telemetryRef.current.length - 1];
+      if (lastEv?.type === 'session_pause' || lastEv?.type === 'question_leave') {
+        pushTelemetry(
+          {
+            type: 'session_resume',
+            questionId: currentQuestionIdRef.current,
+            subject: activeSubjectRef.current,
+          },
+          now
+        );
+      } else {
+        // Legacy unclosed session (e.g. abrupt browser reload without pause event):
+        // close previous open segment at lastHeartbeatAt so offline gap is NOT credited!
+        const closeTs = Math.min(now, resumeAttempt.lastHeartbeatAt || now);
+        pushTelemetry(
+          {
+            type: 'session_pause',
+            questionId: currentQuestionIdRef.current,
+            subject: activeSubjectRef.current,
+          },
+          closeTs
+        );
+        pushTelemetry(
+          {
+            type: 'session_resume',
+            questionId: currentQuestionIdRef.current,
+            subject: activeSubjectRef.current,
+          },
+          now
+        );
+      }
+      void flushToStorage(true);
     }
-  }, [resumeAttempt, multiTabConflict, pushTelemetry]);
+  }, [resumeAttempt, multiTabConflict, durationSeconds, pushTelemetry, flushToStorage]);
 
   // Periodic background flush every 8 seconds (zero UI re-render!)
   useEffect(() => {
     if (!isStarted || multiTabConflict) return;
-    const id = window.setInterval(() => flushToStorage(true), 8000);
+    const id = window.setInterval(() => {
+      void flushToStorage(true);
+    }, 8000);
     return () => window.clearInterval(id);
   }, [isStarted, multiTabConflict, flushToStorage]);
 
@@ -363,7 +416,7 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
     const onVisibilityChange = () => {
       const now = Date.now();
       if (document.visibilityState === 'hidden') {
-        commitActiveQuestionElapsed(now, false);
+        commitActiveQuestionElapsed(now);
         isTabHiddenRef.current = true;
         questionEnteredAtRef.current = null;
         pushTelemetry({ type: 'tab_hidden', questionId: currentQuestionIdRef.current }, now);
@@ -373,16 +426,32 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
           tabSwitchCountRef.current += 1;
           _setTabSwitchCount(tabSwitchCountRef.current);
         }
-        flushToStorage(true);
+        void flushToStorage(true);
       } else {
         isTabHiddenRef.current = false;
-        questionEnteredAtRef.current = now;
+        if (!isPausedRef.current) {
+          questionEnteredAtRef.current = now;
+        }
         pushTelemetry({ type: 'tab_visible', questionId: currentQuestionIdRef.current }, now);
       }
     };
 
     const onBeforeUnload = () => {
-      flushToStorage(true);
+      const now = Date.now();
+      commitActiveQuestionElapsed(now);
+      if (!isPausedRef.current) {
+        isPausedRef.current = true;
+        questionEnteredAtRef.current = null;
+        pushTelemetry(
+          {
+            type: 'session_pause',
+            questionId: currentQuestionIdRef.current,
+            subject: activeSubjectRef.current,
+          },
+          now
+        );
+      }
+      void flushToStorage(true);
     };
 
     document.addEventListener('visibilitychange', onVisibilityChange);
@@ -472,8 +541,11 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
     const now = Date.now();
     startTimeRef.current = now;
     const deadline = now + durationSeconds * 1000;
+    examEndTimestampRef.current = deadline;
     setExamEndTimestamp(deadline);
     timeLeftRef.current = durationSeconds;
+    isPausedRef.current = false;
+    isStartedRef.current = true;
     questionEnteredAtRef.current = now;
 
     const firstQ = visibleQuestions[0];
@@ -489,9 +561,65 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
     }
 
     setIsStarted(true);
-    // Persist initial started attempt immediately so reload right after start works!
-    setTimeout(() => flushToStorage(true), 50);
+    // Persist initial started attempt synchronously via ref-backed flushToStorage
+    void flushToStorage(true);
   };
+
+  const handleOpenPauseModal = useCallback(() => {
+    const now = Date.now();
+    commitActiveQuestionElapsed(now);
+    isPausedRef.current = true;
+    questionEnteredAtRef.current = null;
+    pushTelemetry(
+      {
+        type: 'session_pause',
+        questionId: currentQuestionIdRef.current,
+        subject: activeSubjectRef.current,
+      },
+      now
+    );
+    void flushToStorage(true);
+    setIsExitModalOpen(true);
+  }, [commitActiveQuestionElapsed, pushTelemetry, flushToStorage]);
+
+  const handleStayInExam = useCallback(() => {
+    const now = Date.now();
+    // Restore exam deadline from preserved timeLeftRef so modal pause time is not penalized
+    const resumedDeadline = now + Math.max(1, timeLeftRef.current) * 1000;
+    examEndTimestampRef.current = resumedDeadline;
+    setExamEndTimestamp(resumedDeadline);
+    isPausedRef.current = false;
+    questionEnteredAtRef.current = now;
+    pushTelemetry(
+      {
+        type: 'session_resume',
+        questionId: currentQuestionIdRef.current,
+        subject: activeSubjectRef.current,
+      },
+      now
+    );
+    setIsExitModalOpen(false);
+  }, [pushTelemetry]);
+
+  const handleConfirmPauseAndExit = useCallback(async () => {
+    const now = Date.now();
+    if (!isPausedRef.current) {
+      commitActiveQuestionElapsed(now);
+      isPausedRef.current = true;
+      questionEnteredAtRef.current = null;
+      pushTelemetry(
+        {
+          type: 'session_pause',
+          questionId: currentQuestionIdRef.current,
+          subject: activeSubjectRef.current,
+        },
+        now
+      );
+    }
+    await flushToStorage(true);
+    setIsExitModalOpen(false);
+    onExit();
+  }, [commitActiveQuestionElapsed, pushTelemetry, flushToStorage, onExit]);
 
   const handleVisitQuestion = useCallback(
     (targetQId: string) => {
@@ -503,7 +631,7 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
       const prevSubj = activeSubjectRef.current;
 
       if (prevQId && prevQId !== targetQId) {
-        commitActiveQuestionElapsed(now, false);
+        commitActiveQuestionElapsed(now);
         pushTelemetry({ type: 'question_leave', questionId: prevQId, subject: prevSubj }, now);
       }
 
@@ -735,11 +863,11 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
     hasSubmittedRef.current = true;
 
     const now = Date.now();
-    commitActiveQuestionElapsed(now, false);
+    commitActiveQuestionElapsed(now);
 
     // Auto-commit active question if user selected an option right before hitting submit
     const activeQId = currentQuestionIdRef.current;
-    const finalized: Record<string, QuestionResponse> = { ...responsesRef.current };
+    const finalized: Record<string, QuestionResponse> = buildMergedResponses();
     if (activeQId && finalized[activeQId]) {
       const activeResp = { ...finalized[activeQId] };
       if (activeResp.answer.trim() !== '' && !activeResp.isAnswered) {
@@ -763,11 +891,11 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
       startTime: startTimeRef.current,
       endTime: now,
       timeLeftSeconds: timeLeftRef.current,
-      examEndTimestamp,
+      examEndTimestamp: examEndTimestampRef.current,
       responses: gradedResponses,
       markingScheme,
       examConfig,
-      telemetryEvents: telemetryRef.current,
+      telemetryEvents: [...telemetryRef.current],
       lastActiveQuestionId: activeQId,
       isSubmitted: true,
       tabSwitchCount: tabSwitchCountRef.current,
@@ -786,7 +914,7 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
         console.error('Final attempt save failed:', err);
         onExamSubmitted(finalAttempt);
       });
-  }, [commitActiveQuestionElapsed, pushTelemetry, gradeAttempt, test.id, test.name, candidateName, examEndTimestamp, markingScheme, examConfig, onExamSubmitted]);
+  }, [commitActiveQuestionElapsed, buildMergedResponses, pushTelemetry, gradeAttempt, test.id, test.name, candidateName, markingScheme, examConfig, onExamSubmitted]);
 
   const activeQuestionMarks = useMemo(() => {
     if (!currentQuestion) return { pos: markingScheme.mcqPositive, neg: Math.abs(markingScheme.mcqNegative) };
@@ -1000,10 +1128,7 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
           )}
           <button
             type="button"
-            onClick={() => {
-              flushToStorage(true);
-              setIsExitModalOpen(true);
-            }}
+            onClick={handleOpenPauseModal}
             className="px-3 py-1.5 bg-white/10 hover:bg-white/20 text-slate-200 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
           >
             Pause & Exit
@@ -1068,6 +1193,7 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
               )}
               <ExamTimer
                 examEndTimestamp={examEndTimestamp}
+                paused={isExitModalOpen}
                 onTimeUp={executeSubmission}
                 onTickSyncRef={timeLeftRef}
               />
@@ -1431,18 +1557,14 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
             <div className="flex justify-end gap-2.5 pt-2">
               <button
                 type="button"
-                onClick={() => setIsExitModalOpen(false)}
+                onClick={handleStayInExam}
                 className="px-4 py-2 border border-slate-300 hover:bg-slate-100 text-slate-700 font-semibold text-xs rounded-lg cursor-pointer"
               >
                 Stay in Exam
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  flushToStorage(true);
-                  setIsExitModalOpen(false);
-                  onExit();
-                }}
+                onClick={handleConfirmPauseAndExit}
                 className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-lg cursor-pointer"
               >
                 Pause & Exit

@@ -8,7 +8,7 @@ import { parseTexFile } from '../utils/latexParser';
 import { ExamConfig, ExamPreset, MarkingScheme, ParseResult, Test } from '../types';
 import { EXAM_PRESETS } from '../data/jeeAtlasData';
 import { SAMPLE_TEX_CONTENT } from '../data/sampleTex';
-import { REAL_PAST_PAPERS } from '../data/pastPapers';
+import { serializeTestToTex } from '../data/pastPapers';
 import {
   Upload,
   AlertCircle,
@@ -520,11 +520,6 @@ export const UploadManager: React.FC<UploadManagerProps> = ({
                 return (t.examConfig?.examType || 'jee-main') === examFilter;
               });
 
-              const getRawTexForTest = (id: string): string | null => {
-                if (id === 'demo-jee-test-v3') return SAMPLE_TEX_CONTENT;
-                return REAL_PAST_PAPERS.find((p) => p.id === id)?.tex || null;
-              };
-
               return (
                 <div className="space-y-4">
                   {/* Exam Filter Strip */}
@@ -572,7 +567,6 @@ export const UploadManager: React.FC<UploadManagerProps> = ({
                         const accent = examAccent[eType] || examAccent.custom;
                         const scheme = t.defaultMarkingScheme || EXAM_PRESETS[eType].markingScheme;
                         const bonusCount = t.questions.filter((q) => q.isBonus).length;
-                        const rawTex = getRawTexForTest(t.id);
 
                         return (
                           <div
@@ -604,21 +598,23 @@ export const UploadManager: React.FC<UploadManagerProps> = ({
                             </div>
 
                             <div className="flex items-center gap-2 shrink-0">
-                              {rawTex && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setActiveTab('paste');
-                                    setPasteContent(rawTex);
-                                    runStrictParse(rawTex);
-                                  }}
-                                  title="Inspect & edit raw LaTeX source"
-                                  className="px-2.5 py-2 rounded-lg bg-[#111622] border border-white/10 hover:border-white/25 text-slate-300 hover:text-white text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-                                >
-                                  <Code2 className="w-3.5 h-3.5 text-slate-400" />
-                                  .tex
-                                </button>
-                              )}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const rawTex =
+                                    t.id === 'demo-jee-test-v3'
+                                      ? SAMPLE_TEX_CONTENT
+                                      : serializeTestToTex(t);
+                                  setActiveTab('paste');
+                                  setPasteContent(rawTex);
+                                  runStrictParse(rawTex);
+                                }}
+                                title="Inspect & edit raw LaTeX source"
+                                className="px-2.5 py-2 rounded-lg bg-[#111622] border border-white/10 hover:border-white/25 text-slate-300 hover:text-white text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                              >
+                                <Code2 className="w-3.5 h-3.5 text-slate-400" />
+                                .tex
+                              </button>
                               <button
                                 type="button"
                                 onClick={() => handleLaunchSavedTest(t)}

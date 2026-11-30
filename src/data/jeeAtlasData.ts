@@ -580,7 +580,8 @@ export function evaluateNonJeeBenchmark(
   maxScore: number,
   accuracy: number
 ): NonJeeBenchmarkResult {
-  const pct = maxScore > 0 ? Math.max(0, Math.min(100, (score / maxScore) * 100)) : 0;
+  const rawPct = maxScore > 0 ? (score / maxScore) * 100 : 0;
+  const pct = Math.max(0, Math.min(100, rawPct));
 
   if (examType === 'bitsat') {
     const normalized390 = maxScore > 0 ? Math.round((score / maxScore) * 390) : 0;
@@ -602,7 +603,7 @@ export function evaluateNonJeeBenchmark(
     return {
       headlineValue: `${normalized390} / 390`,
       headlineLabel: 'Scaled BITSAT Score',
-      subtext: `Projected from ${pct.toFixed(1)}% score efficiency using BITSAT (+3/−1) admission bands.`,
+      subtext: `Projected from ${rawPct.toFixed(1)}% score efficiency using BITSAT (+3/−1) admission bands.`,
       secondaryRankLabel: 'CAMPUS BAND',
       secondaryRankValue: band,
       tierDescription: campus,

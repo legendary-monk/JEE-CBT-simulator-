@@ -93,6 +93,8 @@ export type TelemetryEventType =
   | 'subject_switch'
   | 'tab_hidden'
   | 'tab_visible'
+  | 'session_pause'
+  | 'session_resume'
   | 'bonus_unlocked'
   | 'exam_submit';
 
