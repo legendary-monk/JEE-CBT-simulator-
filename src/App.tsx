@@ -3,158 +3,173 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
-import { Test, Attempt, MarkingScheme } from './types';
-import { 
-  getAllTests, 
-  getAllAttempts, 
-  saveTest, 
-  deleteTest, 
-  deleteAttempt, 
-  exportDatabaseState, 
-  importDatabaseState 
+import React, { useState, useEffect, useCallback } from 'react';
+import { Test, Attempt, MarkingScheme, ExamConfig, ExamPreset } from './types';
+import {
+  getAllTests,
+  getAllAttempts,
+  saveTest,
+  saveAttempt,
+  deleteTest,
+  deleteAttempt,
+  exportDatabaseState,
+  importDatabaseState,
 } from './db';
-import { parseTexFile } from './parser';
-import { SAMPLE_TEX_CONTENT } from './data/sampleTex';
+import { parseTexFile } from './utils/latexParser';
+import { SAMPLE_TEX_CONTENT, createSeedDemoAttempt } from './data/sampleTex';
+import { EXAM_PRESETS } from './data/jeeAtlasData';
 
 // Components
 import { UploadManager } from './components/UploadManager';
 import { CbtExamEngine } from './components/CbtExamEngine';
 import { AttemptReview } from './components/AttemptReview';
 import { AnalyticsDashboard } from './components/AnalyticsDashboard';
+import { PromptGeneratorModal } from './components/PromptGeneratorModal';
 
-// Lucide Icons
-import { 
-  Trophy, 
-  FileText, 
-  Settings, 
-  Sparkles, 
-  Download, 
-  Upload as UploadIcon, 
-  HelpCircle,
-  LayoutDashboard,
-  Menu,
-  X,
+import {
+  Download,
+  Upload as UploadIcon,
+  Wand2,
   Trash2,
-  AlertTriangle
+  CheckCircle2,
+  AlertCircle,
+  BarChart3,
+  FileCode2,
 } from 'lucide-react';
 
 export default function App() {
   const [tests, setTests] = useState<Test[]>([]);
   const [attempts, setAttempts] = useState<Attempt[]>([]);
-  const [activeTab, setActiveTab] = useState<'arena' | 'analytics'>('arena');
+  const [activeTab, setActiveTab] = useState<'arena' | 'analytics'>('analytics');
   const [isLoading, setIsLoading] = useState(true);
 
-  // Active Modes
+  // Active CBT & Review Modes
   const [activeAttempt, setActiveAttempt] = useState<Attempt | null>(null);
   const [activeReviewAttempt, setActiveReviewAttempt] = useState<Attempt | null>(null);
-  
-  // Selection fields for starting test
+
+  // Exam Launch Configuration
   const [examTest, setExamTest] = useState<Test | null>(null);
   const [examScheme, setExamScheme] = useState<MarkingScheme | null>(null);
+  const [examConfig, setExamConfig] = useState<ExamConfig | null>(null);
   const [examCandidateName, setExamCandidateName] = useState('');
+
+  // Prompt Generator Modal
+  const [promptModalOpen, setPromptModalOpen] = useState(false);
+  const [promptDefaultPreset, setPromptDefaultPreset] = useState<ExamPreset>('jee-main');
 
   // Notifications
   const [notify, setNotify] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
-  // Deletion modals (Iframe-safe custom overlay replacements for window.confirm)
+  // Iframe-safe custom confirmation modals
   const [attemptToDelete, setAttemptToDelete] = useState<string | null>(null);
   const [testToDelete, setTestToDelete] = useState<string | null>(null);
 
-  // Auto-seed default test on start if DB empty or needs upgrade
+  const showNotification = useCallback((type: 'success' | 'error', message: string) => {
+    setNotify({ type, message });
+    window.setTimeout(() => setNotify(null), 4000);
+  }, []);
+
+  const refreshState = useCallback(async () => {
+    const [t, a] = await Promise.all([getAllTests(), getAllAttempts()]);
+    setTests(t);
+    setAttempts(a);
+  }, []);
+
+  // Auto-seed upgraded 27-Q diagnostic mock + realistic reconciled telemetry attempt on first visit
   useEffect(() => {
+    let mounted = true;
     async function loadData() {
       try {
-        const hasSeededNew = localStorage.getItem('seeded_primary_sample_v2') === 'true';
-
-        if (!hasSeededNew) {
-          // Explicitly remove the old default test to replace with the new primary sample paper
-          await deleteTest('demo-jee-test-1');
-          localStorage.setItem('seeded_primary_sample_v2', 'true');
-        }
-
+        const hasSeededV3 = localStorage.getItem('seeded_jee_atlas_v3') === 'true';
         let loadedTests = await getAllTests();
         let loadedAttempts = await getAllAttempts();
 
-        if (loadedTests.length === 0) {
-          const { questions } = parseTexFile(SAMPLE_TEX_CONTENT);
-          if (questions.length > 0) {
+        if (!hasSeededV3) {
+          const parsed = parseTexFile(SAMPLE_TEX_CONTENT);
+          if (parsed.questions.length > 0) {
+            const preset = EXAM_PRESETS['jee-main'];
             const demoTest: Test = {
-              id: 'demo-jee-test-1',
-              name: 'Primary JEE Mock Test (Physics, Chemistry, Maths)',
-              questions,
-              createdAt: Date.now()
+              id: 'demo-jee-test-v3',
+              name: parsed.title || 'JEE Main 2027 Part Test — PCM (Sec A + Sec B)',
+              questions: parsed.questions,
+              createdAt: Date.now(),
+              examConfig: { ...preset.config, ...(parsed.examConfig || {}) },
+              defaultMarkingScheme: { ...preset.markingScheme, ...(parsed.markingScheme || {}) },
             };
             await saveTest(demoTest);
-            loadedTests = [demoTest];
+
+            const hasSubmitted = loadedAttempts.some((a) => a.isSubmitted);
+            if (!hasSubmitted) {
+              const seededAttempt = createSeedDemoAttempt(demoTest);
+              await saveAttempt(seededAttempt);
+            }
+
+            localStorage.setItem('seeded_jee_atlas_v3', 'true');
+            loadedTests = await getAllTests();
+            loadedAttempts = await getAllAttempts();
           }
         }
 
+        if (!mounted) return;
         setTests(loadedTests);
         setAttempts(loadedAttempts);
-        
-        // Resume in-progress attempt if available
-        const inProgress = loadedAttempts.find(a => !a.isSubmitted);
+
+        // Auto-resume any in-progress attempt immediately so browser refreshes never lose session state
+        const inProgress = loadedAttempts.find((a) => !a.isSubmitted);
         if (inProgress) {
-          const matchedTest = loadedTests.find(t => t.id === inProgress.testId);
+          const matchedTest = loadedTests.find((t) => t.id === inProgress.testId);
           if (matchedTest) {
+            const fallbackPreset =
+              EXAM_PRESETS[inProgress.examConfig?.examType || 'jee-main'] || EXAM_PRESETS['jee-main'];
             setExamTest(matchedTest);
             setExamScheme(inProgress.markingScheme);
+            setExamConfig(inProgress.examConfig || matchedTest.examConfig || fallbackPreset.config);
             setExamCandidateName(inProgress.candidateName);
             setActiveAttempt(inProgress);
-            showNotification('success', `Resumed in-progress test for ${inProgress.candidateName}!`);
+            showNotification('success', `Resumed in-progress CBT session for ${inProgress.candidateName}`);
           }
+        } else {
+          const hasSubmitted = loadedAttempts.some((a) => a.isSubmitted);
+          setActiveTab(hasSubmitted ? 'analytics' : 'arena');
         }
-
       } catch (err) {
-        console.error("IndexedDB startup error", err);
+        console.error('IndexedDB startup error', err);
       } finally {
-        setIsLoading(false);
+        if (mounted) setIsLoading(false);
       }
     }
     loadData();
-  }, []);
+    return () => {
+      mounted = false;
+    };
+  }, [showNotification]);
 
-  const showNotification = (type: 'success' | 'error', message: string) => {
-    setNotify({ type, message });
-    setTimeout(() => setNotify(null), 4000);
-  };
-
-  // Reload lists from DB
-  const refreshState = async () => {
-    const t = await getAllTests();
-    const a = await getAllAttempts();
-    setTests(t);
-    setAttempts(a);
-  };
-
-  // Handlers
-  const handleTestLoaded = async (newTest: Test, scheme: MarkingScheme, candidateName: string) => {
+  const handleTestLoaded = async (
+    newTest: Test,
+    scheme: MarkingScheme,
+    config: ExamConfig,
+    candidateName: string
+  ) => {
     await saveTest(newTest);
     setExamTest(newTest);
     setExamScheme(scheme);
+    setExamConfig(config);
     setExamCandidateName(candidateName);
-    
-    // Trigger fresh attempt structure
-    setActiveAttempt(null); // start fresh
-    setActiveTab('arena');
+    setActiveAttempt(null);
     await refreshState();
   };
 
-  const handleSelectExistingTest = (selectedTest: Test, scheme: MarkingScheme, candidateName: string) => {
+  const handleSelectExistingTest = (
+    selectedTest: Test,
+    scheme: MarkingScheme,
+    config: ExamConfig,
+    candidateName: string
+  ) => {
     setExamTest(selectedTest);
     setExamScheme(scheme);
+    setExamConfig(config);
     setExamCandidateName(candidateName);
-    setActiveAttempt(null); // fresh simulation
-  };
-
-  const handleDeleteTest = async (testId: string) => {
-    setTestToDelete(testId);
-  };
-
-  const handleDeleteAttempt = async (attemptId: string) => {
-    setAttemptToDelete(attemptId);
+    setActiveAttempt(null);
   };
 
   const handleExamSubmitted = async (finishedAttempt: Attempt) => {
@@ -162,13 +177,21 @@ export default function App() {
     setActiveAttempt(null);
     setExamTest(null);
     setExamScheme(null);
-    
-    // Jump straight to reviewing this submission
-    setActiveReviewAttempt(finishedAttempt);
-    showNotification('success', 'Exam submitted successfully! Self-assess subjective answers now.');
+    setExamConfig(null);
+    setActiveReviewAttempt(null);
+    setActiveTab('analytics');
+    showNotification('success', 'Exam submitted! Full reconciled analysis is ready.');
   };
 
-  // Database Backup / Restore
+  const handleAttemptUpdated = (updated: Attempt) => {
+    setAttempts((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+  };
+
+  const handleOpenPromptGenerator = (preset: ExamPreset) => {
+    setPromptDefaultPreset(preset);
+    setPromptModalOpen(true);
+  };
+
   const handleExportBackup = async () => {
     try {
       const dataStr = await exportDatabaseState();
@@ -176,13 +199,13 @@ export default function App() {
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `JEE_CBT_Portal_Backup_${new Date().toISOString().split('T')[0]}.json`;
+      link.download = `JEE_CBT_Atlas_Backup_${new Date().toISOString().split('T')[0]}.json`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
       URL.revokeObjectURL(url);
-      showNotification('success', 'Local database backup exported successfully!');
-    } catch (err) {
+      showNotification('success', 'Local IndexedDB backup exported.');
+    } catch {
       showNotification('error', 'Failed to export backup.');
     }
   };
@@ -196,7 +219,7 @@ export default function App() {
         const res = await importDatabaseState(text);
         if (res.success) {
           await refreshState();
-          showNotification('success', 'All tests and candidate attempts successfully imported!');
+          showNotification('success', 'Backup restored successfully.');
         } else {
           showNotification('error', `Import failed: ${res.error}`);
         }
@@ -207,32 +230,33 @@ export default function App() {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-4">
+      <div className="min-h-screen bg-[#0E1117] flex items-center justify-center p-4">
         <div className="flex flex-col items-center gap-3">
-          <div className="w-12 h-12 border-4 border-blue-600 border-t-transparent rounded-full animate-spin" />
-          <p className="text-sm font-bold text-slate-400">Initializing Local Database Engine...</p>
+          <div className="w-9 h-9 border-2 border-[#89B4FA] border-t-transparent rounded-full animate-spin" />
+          <p className="text-xs font-medium text-slate-400">Loading CBT Engine &amp; Local Telemetry…</p>
         </div>
       </div>
     );
   }
 
-  // Render Fullscreen CBT Exam Area (Hides main layout navigation)
-  if (examTest && examScheme && examCandidateName && !activeReviewAttempt) {
+  // Fullscreen distraction-free CBT Exam Engine
+  if (examTest && examScheme && examConfig && examCandidateName && !activeReviewAttempt) {
     return (
-      <div className="min-h-screen bg-slate-100 p-3 md:p-6 flex flex-col justify-center items-center">
-        <div className="w-full max-w-7xl">
+      <div className="min-h-screen bg-slate-100 p-2 md:p-4 flex flex-col items-center justify-center">
+        <div className="w-full max-w-[1440px]">
           <CbtExamEngine
             test={examTest}
             markingScheme={examScheme}
+            examConfig={examConfig}
             candidateName={examCandidateName}
             resumeAttempt={activeAttempt}
             onExamSubmitted={handleExamSubmitted}
             onExit={() => {
-              if (confirm("Are you sure you want to pause this exam and exit to dashboard? Your in-progress timer and response sheet will remain preserved in IndexedDB.")) {
-                setExamTest(null);
-                setExamScheme(null);
-                refreshState();
-              }
+              setExamTest(null);
+              setExamScheme(null);
+              setExamConfig(null);
+              setActiveAttempt(null);
+              refreshState();
             }}
           />
         </div>
@@ -240,284 +264,254 @@ export default function App() {
     );
   }
 
+  const submittedCount = attempts.filter((a) => a.isSubmitted).length;
+
   return (
-    <div className="min-h-screen bg-blueprint-bg text-chalk-white flex flex-col font-sans" id="app-portal-wrapper">
-      
-      {/* Persistent App Header Navigation */}
-      <header className="bg-graphite border-b border-instrument-steel/20 sticky top-0 z-40 select-none">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex justify-between h-16 items-center">
-            
-            {/* Logo Group */}
-            <div className="flex items-center gap-3 cursor-pointer" onClick={() => { setActiveReviewAttempt(null); setActiveTab('arena'); }}>
-              <div className="p-2 bg-circuit-amber text-blueprint-bg rounded-lg shadow-sm">
-                <Trophy className="w-5 h-5" />
-              </div>
-              <div>
-                <h1 className="text-base font-serif font-bold text-chalk-white tracking-tight leading-none flex items-center gap-1.5">
-                  JEE CBT Simulator
-                </h1>
-                <span className="text-[10px] text-instrument-steel font-mono uppercase tracking-wider block mt-0.5">
-                  NTA CBT Replica Portal
-                </span>
-              </div>
+    <div className="min-h-screen bg-[#0E1117] text-slate-100 flex flex-col font-sans" id="app-portal-wrapper">
+      {/* Clean 3-Zone Top Header Bar */}
+      <header className="bg-[#11151E] border-b border-white/[0.08] sticky top-0 z-40">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
+          {/* Zone 1: Brand Wordmark */}
+          <button
+            type="button"
+            onClick={() => {
+              setActiveReviewAttempt(null);
+              setActiveTab('analytics');
+            }}
+            className="flex items-center gap-2.5 text-left cursor-pointer whitespace-nowrap"
+          >
+            <div className="w-8 h-8 rounded-lg bg-[#89B4FA] text-[#0E1117] font-extrabold text-sm flex items-center justify-center tracking-tight">
+              Q
             </div>
+            <div>
+              <span className="text-sm font-extrabold text-white tracking-tight block leading-none">
+                JEE CBT Atlas
+              </span>
+              <span className="text-[10px] text-slate-400 font-mono block mt-0.5">
+                CBT Engine · 2026 Shift Analytics
+              </span>
+            </div>
+          </button>
 
-            {/* Menu Tabs */}
-            {!activeReviewAttempt && (
-              <nav className="flex space-x-1 font-mono">
-                <button
-                  onClick={() => { setActiveTab('arena'); }}
-                  className={`px-4 py-2 text-xs font-bold rounded-lg border transition duration-150 cursor-pointer focus:outline-none focus:ring-1 focus:ring-circuit-amber ${
-                    activeTab === 'arena'
-                      ? 'bg-blueprint-bg text-circuit-amber border-circuit-amber/30'
-                      : 'text-instrument-steel border-transparent hover:bg-blueprint-bg hover:text-chalk-white'
-                  }`}
-                >
-                  CBT Practice Arena
-                </button>
-                <button
-                  onClick={() => { setActiveTab('analytics'); }}
-                  className={`px-4 py-2 text-xs font-bold rounded-lg border transition duration-150 cursor-pointer focus:outline-none focus:ring-1 focus:ring-circuit-amber ${
-                    activeTab === 'analytics'
-                      ? 'bg-blueprint-bg text-circuit-amber border-circuit-amber/30'
-                      : 'text-instrument-steel border-transparent hover:bg-blueprint-bg hover:text-chalk-white'
-                  }`}
-                >
-                  Dashboard & Analytics ({attempts.length})
-                </button>
-              </nav>
-            )}
-
-            {/* Actions Panel */}
-            <div className="flex items-center gap-2">
+          {/* Zone 2: Primary Navigation (instant tab switch, zero animation lag) */}
+          {!activeReviewAttempt && (
+            <nav className="flex items-center gap-1" aria-label="Primary navigation">
               <button
-                onClick={handleExportBackup}
-                className="p-2 hover:bg-blueprint-bg text-instrument-steel hover:text-circuit-amber rounded-lg transition duration-150 cursor-pointer focus:outline-none focus:ring-1 focus:ring-circuit-amber"
-                title="Export database state (JSON)"
+                type="button"
+                data-testid="tab-analytics"
+                onClick={() => setActiveTab('analytics')}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
+                  activeTab === 'analytics'
+                    ? 'bg-[#1B212E] text-white border border-white/10'
+                    : 'text-slate-400 hover:text-white hover:bg-white/[0.04]'
+                }`}
               >
-                <Download className="w-4 h-4" />
+                <BarChart3 className="w-3.5 h-3.5 text-[#5EEAD4]" />
+                Test Analysis
+                <span className="font-mono text-[11px] text-slate-400">({submittedCount})</span>
               </button>
-              <label
-                className="p-2 hover:bg-blueprint-bg text-instrument-steel hover:text-circuit-amber rounded-lg transition duration-150 cursor-pointer focus:outline-none focus:ring-1 focus:ring-circuit-amber"
-                title="Import database state (JSON)"
+              <button
+                type="button"
+                data-testid="tab-arena"
+                onClick={() => setActiveTab('arena')}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
+                  activeTab === 'arena'
+                    ? 'bg-[#1B212E] text-white border border-white/10'
+                    : 'text-slate-400 hover:text-white hover:bg-white/[0.04]'
+                }`}
               >
-                <UploadIcon className="w-4 h-4" />
-                <input
-                  type="file"
-                  onChange={handleImportBackup}
-                  accept=".json"
-                  className="hidden"
-                />
-              </label>
-            </div>
+                <FileCode2 className="w-3.5 h-3.5 text-[#89B4FA]" />
+                Test Arena
+              </button>
+            </nav>
+          )}
 
+          {/* Zone 3: Primary Utility Action + Backup Icons */}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              data-testid="open-prompt-generator-header"
+              onClick={() => handleOpenPromptGenerator('jee-main')}
+              className="px-3 py-1.5 rounded-lg bg-[#1B212E] hover:bg-white/10 border border-[#89B4FA]/30 text-xs font-semibold text-[#89B4FA] flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+            >
+              <Wand2 className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">PDF → LaTeX Prompt</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleExportBackup}
+              className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.05] transition cursor-pointer"
+              title="Export local IndexedDB backup (JSON)"
+              aria-label="Export backup"
+            >
+              <Download className="w-4 h-4" />
+            </button>
+            <label
+              className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.05] transition cursor-pointer"
+              title="Import IndexedDB backup (JSON)"
+              aria-label="Import backup"
+            >
+              <UploadIcon className="w-4 h-4" />
+              <input type="file" onChange={handleImportBackup} accept=".json" className="hidden" />
+            </label>
           </div>
         </div>
       </header>
 
-      {/* Notifications Portal */}
+      {/* Toast Notification */}
       {notify && (
-        <div className="fixed top-20 right-6 z-50 animate-fade-in">
-          <div className={`p-4 rounded-xl shadow-lg border text-xs font-bold flex items-center gap-2.5 ${
-            notify.type === 'success' 
-              ? 'bg-green-950/80 border-green-900/40 text-green-400' 
-              : 'bg-red-950/80 border-red-900/40 text-red-400'
-          }`}>
-            <Sparkles className="w-4 h-4 flex-shrink-0" />
+        <div className="fixed top-16 right-6 z-50">
+          <div
+            className={`px-4 py-3 rounded-xl shadow-xl border text-xs font-semibold flex items-center gap-2 ${
+              notify.type === 'success'
+                ? 'bg-[#11151E] border-emerald-500/40 text-emerald-300'
+                : 'bg-[#11151E] border-rose-500/40 text-rose-300'
+            }`}
+          >
+            {notify.type === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+            ) : (
+              <AlertCircle className="w-4 h-4 shrink-0" />
+            )}
             <span>{notify.message}</span>
           </div>
         </div>
       )}
 
-      {/* Main Content Render */}
-      <main className="flex-1 py-8 px-4 sm:px-6 lg:px-8">
-        <div className="max-w-7xl mx-auto">
-          
-          <AnimatePresence mode="wait">
-            {activeReviewAttempt ? (
-              /* Solution Review View */
-              <motion.div
-                key="review"
-                initial={{ opacity: 0, y: 15 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -15 }}
-                transition={{ duration: 0.2 }}
-              >
-                <AttemptReview
-                  attempt={activeReviewAttempt}
-                  testQuestions={
-                    tests.find(t => t.id === activeReviewAttempt.testId)?.questions || []
-                  }
-                  onReviewUpdated={(updated) => {
-                    setActiveReviewAttempt(updated);
-                    refreshState();
-                  }}
-                  onClose={() => {
-                    setActiveReviewAttempt(null);
-                    setActiveTab('analytics');
-                  }}
-                />
-              </motion.div>
-            ) : (
-              /* Active Mode views */
-              <motion.div
-                key={activeTab}
-                initial={{ opacity: 0, y: 15 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -15 }}
-                transition={{ duration: 0.2 }}
-                className="space-y-8"
-              >
-                {activeTab === 'arena' && (
-                  <UploadManager
-                    onTestLoaded={handleTestLoaded}
-                    existingTests={tests}
-                    onSelectExistingTest={handleSelectExistingTest}
-                    onDeleteTest={handleDeleteTest}
-                  />
-                )}
-
-                {activeTab === 'analytics' && (
-                  <AnalyticsDashboard
-                    attempts={attempts}
-                    tests={tests}
-                    onReviewAttempt={(att) => {
-                      setActiveReviewAttempt(att);
-                    }}
-                    onDeleteAttempt={handleDeleteAttempt}
-                    onLaunchPractice={() => {
-                      setActiveTab('arena');
-                    }}
-                  />
-                )}
-              </motion.div>
-            )}
-          </AnimatePresence>
-
+      {/* Main Content Workspace */}
+      <main className="flex-1 py-6 px-4 sm:px-6">
+        <div className="max-w-[1440px] mx-auto">
+          {activeReviewAttempt ? (
+            <AttemptReview
+              attempt={activeReviewAttempt}
+              testQuestions={
+                tests.find((t) => t.id === activeReviewAttempt.testId)?.questions || []
+              }
+              onReviewUpdated={(updated) => {
+                setActiveReviewAttempt(updated);
+                handleAttemptUpdated(updated);
+              }}
+              onClose={() => {
+                setActiveReviewAttempt(null);
+                setActiveTab('analytics');
+              }}
+            />
+          ) : activeTab === 'arena' ? (
+            <UploadManager
+              onTestLoaded={handleTestLoaded}
+              existingTests={tests}
+              onSelectExistingTest={handleSelectExistingTest}
+              onDeleteTest={(id) => setTestToDelete(id)}
+              onOpenPromptGenerator={handleOpenPromptGenerator}
+            />
+          ) : (
+            <AnalyticsDashboard
+              attempts={attempts}
+              tests={tests}
+              onReviewAttempt={(att) => setActiveReviewAttempt(att)}
+              onDeleteAttempt={(id) => setAttemptToDelete(id)}
+              onLaunchPractice={() => setActiveTab('arena')}
+              onAttemptUpdated={handleAttemptUpdated}
+            />
+          )}
         </div>
       </main>
 
-      {/* Feynman Footer Block */}
-      {!activeReviewAttempt && (
-        <div className="max-w-2xl mx-auto mb-8 px-4">
-          <div className="bg-graphite/40 border border-instrument-steel/10 rounded-xl p-4 flex items-center gap-4 shadow-sm backdrop-blur-xs">
-            <svg className="w-12 h-12 rounded-full border border-instrument-steel/20 bg-slate-900/60 flex-shrink-0" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <circle cx="50" cy="50" r="48" fill="#0f172a" />
-              {/* Hair */}
-              <path d="M 30 25 C 28 35, 22 55, 35 65 C 40 68, 50 68, 55 65 C 68 55, 62 35, 60 25 M 30 25 C 40 18, 50 18, 60 25 C 65 30, 75 40, 75 55 M 25 55 C 25 40, 30 30, 30 25" stroke="#475569" strokeWidth="2" strokeLinecap="round" />
-              <path d="M 35 28 C 38 35, 38 45, 36 50" stroke="#475569" strokeWidth="1.5" />
-              <path d="M 65 28 C 62 35, 62 45, 64 50" stroke="#475569" strokeWidth="1.5" />
-              {/* Face outline */}
-              <path d="M 32 35 C 34 45, 38 48, 38 58 C 38 65, 45 72, 50 72 C 55 72, 62 65, 62 58 C 62 48, 66 45, 68 35" stroke="#94a3b8" strokeWidth="2" strokeLinecap="round" />
-              {/* Eyes */}
-              <circle cx="43" cy="46" r="2" fill="#38bdf8" />
-              <circle cx="57" cy="46" r="2" fill="#38bdf8" />
-              {/* Smile */}
-              <path d="M 43 60 Q 50 67 57 60" stroke="#38bdf8" strokeWidth="2" strokeLinecap="round" />
-              {/* Forehead wrinkles / Chalk styling */}
-              <path d="M 44 32 Q 50 30 56 32" stroke="#475569" strokeWidth="1" />
-            </svg>
-            <div className="flex-1 min-w-0">
-              <p className="text-xs italic text-slate-300 font-serif leading-relaxed">
-                "What I cannot create, I do not understand."
-              </p>
-              <p className="text-[10px] text-circuit-amber font-mono tracking-wider uppercase mt-1">
-                Richard Feynman — Theoretical Physicist & Educator
-              </p>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Built-In PDF -> LaTeX Prompt Generator Modal */}
+      <PromptGeneratorModal
+        isOpen={promptModalOpen}
+        onClose={() => setPromptModalOpen(false)}
+        defaultPreset={promptDefaultPreset}
+      />
 
-      {/* Humble aesthetic footer */}
-      <footer className="bg-graphite border-t border-instrument-steel/10 py-6 text-center text-xs text-instrument-steel select-none">
-        <div className="max-w-7xl mx-auto px-4 text-center">
-          <p>© 2026 JEE CBT Practice Portal. Implemented fully in client-side TypeScript.</p>
-          <p className="mt-1 text-[10px] text-instrument-steel/60 font-mono">All student logs remain fully sandboxed and stored inside your secure local browser sandbox.</p>
-        </div>
-      </footer>
-
-      {/* Custom Polish Confirmation Modal for Attempt Deletion */}
+      {/* Custom Iframe-Safe Delete Attempt Modal */}
       {attemptToDelete && (
-        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center z-50 p-4 select-none animate-fade-in" id="delete-attempt-modal">
-          <div className="bg-graphite border border-instrument-steel/30 rounded-xl shadow-2xl max-w-md w-full p-6 space-y-6">
-            <div className="flex items-start gap-4">
-              <div className="p-3 bg-red-950/50 text-red-400 border border-red-900/40 rounded-full flex-shrink-0">
-                <Trash2 className="w-6 h-6 animate-pulse" />
+        <div
+          className="fixed inset-0 bg-black/75 backdrop-blur-xs flex items-center justify-center z-50 p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="bg-[#161B26] border border-white/10 rounded-xl shadow-2xl max-w-md w-full p-6 space-y-5">
+            <div className="flex items-start gap-3.5">
+              <div className="p-2.5 bg-rose-500/10 text-rose-400 border border-rose-500/20 rounded-lg shrink-0">
+                <Trash2 className="w-5 h-5" />
               </div>
               <div className="space-y-1">
-                <h3 className="text-base font-serif font-black text-chalk-white">Delete Attempt Record?</h3>
-                <p className="text-xs text-instrument-steel leading-relaxed">
-                  Are you sure you want to remove this attempt record from your dashboard history? This action is permanent and cannot be undone.
+                <h3 className="text-base font-bold text-white">Delete Attempt Record?</h3>
+                <p className="text-xs text-slate-400 leading-relaxed">
+                  This permanently removes the attempt and its telemetry log from local IndexedDB storage.
                 </p>
               </div>
             </div>
-            <div className="flex justify-end gap-3 font-mono text-[11px]">
+            <div className="flex justify-end gap-2.5 text-xs font-semibold">
               <button
+                type="button"
                 onClick={() => setAttemptToDelete(null)}
-                className="px-4 py-2 border border-instrument-steel/20 rounded bg-blueprint-bg text-instrument-steel hover:text-chalk-white hover:border-instrument-steel/40 transition cursor-pointer"
+                className="px-4 py-2 border border-white/10 rounded-lg bg-[#11151E] text-slate-300 hover:text-white transition cursor-pointer"
               >
-                CANCEL
+                Cancel
               </button>
               <button
+                type="button"
                 onClick={async () => {
-                  if (attemptToDelete) {
-                    await deleteAttempt(attemptToDelete);
-                    await refreshState();
-                    setAttemptToDelete(null);
-                    showNotification('success', 'Exam attempt deleted successfully.');
-                  }
+                  await deleteAttempt(attemptToDelete);
+                  await refreshState();
+                  setAttemptToDelete(null);
+                  showNotification('success', 'Attempt deleted.');
                 }}
-                className="px-5 py-2 bg-red-600 hover:bg-red-700 text-white font-bold rounded transition cursor-pointer"
+                className="px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white rounded-lg transition cursor-pointer"
               >
-                CONFIRM DELETE
+                Delete Attempt
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Custom Polish Confirmation Modal for Test Deletion */}
+      {/* Custom Iframe-Safe Delete Test Modal */}
       {testToDelete && (
-        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center z-50 p-4 select-none animate-fade-in" id="delete-test-modal">
-          <div className="bg-graphite border border-instrument-steel/30 rounded-xl shadow-2xl max-w-md w-full p-6 space-y-6">
-            <div className="flex items-start gap-4">
-              <div className="p-3 bg-red-950/50 text-red-400 border border-red-900/40 rounded-full flex-shrink-0">
-                <Trash2 className="w-6 h-6 animate-pulse" />
+        <div
+          className="fixed inset-0 bg-black/75 backdrop-blur-xs flex items-center justify-center z-50 p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="bg-[#161B26] border border-white/10 rounded-xl shadow-2xl max-w-md w-full p-6 space-y-5">
+            <div className="flex items-start gap-3.5">
+              <div className="p-2.5 bg-rose-500/10 text-rose-400 border border-rose-500/20 rounded-lg shrink-0">
+                <Trash2 className="w-5 h-5" />
               </div>
               <div className="space-y-1">
-                <h3 className="text-base font-serif font-black text-chalk-white">Delete Test Paper?</h3>
-                <p className="text-xs text-instrument-steel leading-relaxed">
-                  Are you sure you want to delete this test paper? All associated candidate attempts will also be permanently deleted from your local IndexedDB database.
+                <h3 className="text-base font-bold text-white">Delete Test Paper?</h3>
+                <p className="text-xs text-slate-400 leading-relaxed">
+                  Deleting this paper also deletes all associated attempts stored in IndexedDB.
                 </p>
               </div>
             </div>
-            <div className="flex justify-end gap-3 font-mono text-[11px]">
+            <div className="flex justify-end gap-2.5 text-xs font-semibold">
               <button
+                type="button"
                 onClick={() => setTestToDelete(null)}
-                className="px-4 py-2 border border-instrument-steel/20 rounded bg-blueprint-bg text-instrument-steel hover:text-chalk-white hover:border-instrument-steel/40 transition cursor-pointer"
+                className="px-4 py-2 border border-white/10 rounded-lg bg-[#11151E] text-slate-300 hover:text-white transition cursor-pointer"
               >
-                CANCEL
+                Cancel
               </button>
               <button
+                type="button"
                 onClick={async () => {
-                  if (testToDelete) {
-                    await deleteTest(testToDelete);
-                    await refreshState();
-                    setTestToDelete(null);
-                    showNotification('success', 'Test paper and associated attempts deleted successfully.');
-                  }
+                  await deleteTest(testToDelete);
+                  await refreshState();
+                  setTestToDelete(null);
+                  showNotification('success', 'Test paper deleted.');
                 }}
-                className="px-5 py-2 bg-red-600 hover:bg-red-700 text-white font-bold rounded transition cursor-pointer"
+                className="px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white rounded-lg transition cursor-pointer"
               >
-                CONFIRM DELETE
+                Delete Paper
               </button>
             </div>
           </div>
         </div>
       )}
-
     </div>
   );
 }

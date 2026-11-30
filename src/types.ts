@@ -5,11 +5,24 @@
 
 export type AnswerType = 'mcq' | 'numerical' | 'subjective';
 
-export type QuestionState = 
-  | 'NOT_VISITED' 
-  | 'NOT_ANSWERED' 
-  | 'ANSWERED' 
-  | 'MARKED_FOR_REVIEW' 
+export type DifficultyLevel = 'easy' | 'medium' | 'hard';
+
+export type ExamPreset = 'jee-main' | 'bitsat' | 'kcet' | 'jee-advanced' | 'custom';
+
+export type ErrorTag =
+  | 'calculation_error'
+  | 'concept_gap'
+  | 'forgot_formula'
+  | 'silly_mistake'
+  | 'misread_question'
+  | 'time_pressure'
+  | 'guessed';
+
+export type QuestionState =
+  | 'NOT_VISITED'
+  | 'NOT_ANSWERED'
+  | 'ANSWERED'
+  | 'MARKED_FOR_REVIEW'
   | 'ANSWERED_AND_MARKED_FOR_REVIEW';
 
 export interface Option {
@@ -20,18 +33,44 @@ export interface Option {
 }
 
 export interface Question {
-  id: string; // Q1, Q2, etc.
-  subject: string; // Physics, Chemistry, Mathematics, or "Unclassified"
-  topic: string; // chapter/topic name or "Unclassified"
+  id: string;
+  subject: string;
+  topic: string;
+  section?: string; // e.g. 'Section A', 'Section B', 'Bonus'
+  isBonus?: boolean;
   answerType: AnswerType;
-  marks: number | null; // optional from file
-  body: string; // standard LaTeX body
-  options: Option[]; // for MCQ, now array of Option objects
-  correctOptionId: string | null; // for MCQ, stable option ID reference
-  correctValue: number | null; // for Numerical
-  tolerance: number | null; // for Numerical, default 0
-  modelAnswer: string | null; // for Subjective
-  difficulty: 'easy' | 'medium' | 'hard' | null; // optional
+  marks: number | null;
+  negativeMarks?: number | null;
+  body: string;
+  options: Option[];
+  correctOptionId: string | null;
+  correctValue: number | null;
+  tolerance: number | null;
+  modelAnswer: string | null;
+  difficulty: DifficultyLevel | null;
+}
+
+export interface ExamConfig {
+  examType: ExamPreset;
+  examLabel: string;
+  durationMinutes: number;
+  hasBonusSection: boolean;
+  bonusQuestionCount: number;
+  allowSkipSectionB?: boolean;
+  sectionalRulesNote?: string;
+}
+
+export interface MarkingScheme {
+  preset: ExamPreset | 'no-negative';
+  mcqPositive: number;
+  mcqNegative: number;
+  numericalPositive: number;
+  numericalNegative: number;
+  numericalNoNegative: boolean;
+  subjectivePositive: number;
+  subjectiveNegative: number;
+  bonusPositive?: number;
+  bonusNegative?: number;
 }
 
 export interface Test {
@@ -39,20 +78,52 @@ export interface Test {
   name: string;
   questions: Question[];
   createdAt: number;
+  examConfig?: ExamConfig;
+  defaultMarkingScheme?: MarkingScheme;
+}
+
+export type TelemetryEventType =
+  | 'exam_start'
+  | 'question_enter'
+  | 'question_leave'
+  | 'answer_select'
+  | 'answer_save'
+  | 'answer_clear'
+  | 'mark_review'
+  | 'subject_switch'
+  | 'tab_hidden'
+  | 'tab_visible'
+  | 'bonus_unlocked'
+  | 'exam_submit';
+
+export interface TelemetryEvent {
+  type: TelemetryEventType;
+  timestamp: number; // epoch ms
+  questionId?: string;
+  subject?: string;
+  value?: string;
+  previousValue?: string;
 }
 
 export interface QuestionResponse {
   questionId: string;
-  answer: string; // selected option, typed text, or numerical string
+  answer: string;
   timeSpentSeconds: number;
+  activeTimeMs?: number;
+  visitCount?: number;
+  answerChangeCount?: number;
   isMarkedForReview: boolean;
   isAnswered: boolean;
   state: QuestionState;
-  
+
   // Grading-related (filled on submit)
-  isCorrect: boolean | null; // null for subjective before self-assessment
+  isCorrect: boolean | null;
   earnedMarks: number | null;
-  selfAssessment: 'correct' | 'partial' | 'incorrect' | null; // for subjective
+  selfAssessment: 'correct' | 'partial' | 'incorrect' | null;
+
+  // Post-test root-cause error tagging
+  errorTag?: ErrorTag | null;
+  errorNote?: string;
 }
 
 export interface Attempt {
@@ -61,24 +132,42 @@ export interface Attempt {
   testName: string;
   candidateName: string;
   startTime: number;
-  endTime: number | null; // null if in progress
-  timeLeftSeconds: number; // remaining seconds
-  examEndTimestamp: number; // absolute end deadline for accurate timer
-  responses: Record<string, QuestionResponse>; // key: questionId
+  endTime: number | null;
+  timeLeftSeconds: number;
+  examEndTimestamp: number;
+  responses: Record<string, QuestionResponse>;
   markingScheme: MarkingScheme;
+  examConfig?: ExamConfig;
+  telemetryEvents?: TelemetryEvent[];
+  lastActiveQuestionId?: string;
   isSubmitted: boolean;
-  tabSwitchCount: number; // to detect fullscreen tab switching
+  tabSwitchCount: number;
   deviceId?: string;
   lastHeartbeatAt?: number;
 }
 
-export interface MarkingScheme {
-  preset: 'jee-main' | 'jee-advanced' | 'no-negative' | 'custom';
-  mcqPositive: number;
-  mcqNegative: number;
-  numericalPositive: number;
-  numericalNegative: number;
-  numericalNoNegative: boolean; // toggle for NAT no-negative variant
-  subjectivePositive: number;
-  subjectiveNegative: number;
+export interface ValidationIssue {
+  severity: 'error' | 'warning';
+  questionId?: string;
+  line?: number;
+  message: string;
+  hint?: string;
+}
+
+export interface ParseResult {
+  questions: Question[];
+  title?: string;
+  examConfig?: Partial<ExamConfig>;
+  markingScheme?: Partial<MarkingScheme>;
+  issues: ValidationIssue[];
+  errors: string[];
+  warnings: string[];
+  summary: {
+    totalQuestions: number;
+    mcqCount: number;
+    numericalCount: number;
+    subjectiveCount: number;
+    bonusCount: number;
+    subjects: Record<string, number>;
+  };
 }

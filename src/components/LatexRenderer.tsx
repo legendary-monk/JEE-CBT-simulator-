@@ -9,144 +9,192 @@ import katex from 'katex';
 interface LatexRendererProps {
   text: string;
   className?: string;
+  darkSurface?: boolean;
 }
 
-export const LatexRenderer: React.FC<LatexRendererProps> = ({ text, className = "text-black select-text font-sans" }) => {
-  const renderedContent = useMemo(() => {
-    if (!text) return '';
+// Bounded LRU-style KaTeX HTML cache to keep question switching instantaneous (<1ms)
+const KATEX_CACHE = new Map<string, string>();
+const MAX_CACHE_SIZE = 2000;
+
+function renderKatexCached(expr: string, displayMode: boolean): string {
+  const key = `${displayMode ? 'D' : 'I'}:${expr}`;
+  const cached = KATEX_CACHE.get(key);
+  if (cached !== undefined) return cached;
+
+  const html = katex.renderToString(expr, {
+    displayMode,
+    throwOnError: false,
+    strict: false,
+  });
+
+  if (KATEX_CACHE.size >= MAX_CACHE_SIZE) {
+    const firstKey = KATEX_CACHE.keys().next().value;
+    if (firstKey !== undefined) KATEX_CACHE.delete(firstKey);
+  }
+  KATEX_CACHE.set(key, html);
+  return html;
+}
+
+const MATH_ENV_REGEX =
+  /^\\begin\s*\{(equation\*?|align\*?|aligned|gather\*?|multline\*?|eqnarray\*?|matrix|pmatrix|bmatrix|vmatrix|Vmatrix|cases)\}/i;
+
+function isEscaped(pos: number, text: string): boolean {
+  let count = 0;
+  let p = pos - 1;
+  while (p >= 0 && text[p] === '\\') {
+    count++;
+    p--;
+  }
+  return count % 2 === 1;
+}
+
+function sanitizePlainSegment(segment: string): string {
+  return segment
+    .replace(/\\textbf\{([^{}]*)\}/g, '$1')
+    .replace(/\\textit\{([^{}]*)\}/g, '$1')
+    .replace(/\\emph\{([^{}]*)\}/g, '$1')
+    .replace(/\\underline\{([^{}]*)\}/g, '$1')
+    .replace(/\\\\\s*$/gm, '\n')
+    .replace(/\\\\\s*/g, '\n')
+    .replace(/\\_/g, '_')
+    .replace(/\\\$/g, '$')
+    .replace(/\\%/g, '%')
+    .replace(/\\&/g, '&')
+    .replace(/\\#/g, '#')
+    .replace(/\\\{/g, '{')
+    .replace(/\\\}/g, '}');
+}
+
+const LatexRendererComponent: React.FC<LatexRendererProps> = ({
+  text,
+  className = 'select-text font-sans',
+  darkSurface = false,
+}) => {
+  const renderedNodes = useMemo(() => {
+    if (!text) return null;
 
     const tokens: { type: 'text' | 'inline-math' | 'block-math'; content: string }[] = [];
     let i = 0;
     const len = text.length;
 
-    // Helper to check if a backslash escapes the char
-    const isEscaped = (pos: number): boolean => {
-      let count = 0;
-      let p = pos - 1;
-      while (p >= 0 && text[p] === '\\') {
-        count++;
-        p--;
-      }
-      return count % 2 === 1;
-    };
-
     while (i < len) {
-      // Check for block math \[ ... \]
-      if (text.startsWith('\\[', i)) {
+      // Display math \[ ... \]
+      if (text.startsWith('\\[', i) && !isEscaped(i, text)) {
         const endIdx = text.indexOf('\\]', i + 2);
         if (endIdx !== -1) {
-          tokens.push({ type: 'block-math', content: text.substring(i + 2, endIdx) });
+          tokens.push({ type: 'block-math', content: text.slice(i + 2, endIdx) });
           i = endIdx + 2;
           continue;
         }
       }
 
-      // Check for block math $$ ... $$
-      if (text.startsWith('$$', i)) {
+      // Display math $$ ... $$
+      if (text.startsWith('$$', i) && !isEscaped(i, text)) {
         const endIdx = text.indexOf('$$', i + 2);
         if (endIdx !== -1) {
-          tokens.push({ type: 'block-math', content: text.substring(i + 2, endIdx) });
+          tokens.push({ type: 'block-math', content: text.slice(i + 2, endIdx) });
           i = endIdx + 2;
           continue;
         }
       }
 
-      // Check for standard LaTeX math environments like \begin{equation} ... \end{equation}
-      const envMatch = text.slice(i).match(/^\\begin\s*\{(equation\*?|align\*?|gather\*?|multline\*?|eqnarray\*?|matrix)\}/i);
-      if (envMatch) {
-        const envName = envMatch[1];
-        const endPattern = `\\end{${envName}}`;
-        const endIdx = text.indexOf(endPattern, i);
-        if (endIdx !== -1) {
-          const fullBlock = text.substring(i, endIdx + endPattern.length);
-          tokens.push({ type: 'block-math', content: fullBlock });
-          i = endIdx + endPattern.length;
-          continue;
+      // Standalone math environments
+      if (text[i] === '\\' && text.startsWith('\\begin', i)) {
+        const envMatch = text.slice(i).match(MATH_ENV_REGEX);
+        if (envMatch) {
+          const envName = envMatch[1];
+          const endPattern = `\\end{${envName}}`;
+          const endIdx = text.indexOf(endPattern, i);
+          if (endIdx !== -1) {
+            tokens.push({
+              type: 'block-math',
+              content: text.slice(i, endIdx + endPattern.length),
+            });
+            i = endIdx + endPattern.length;
+            continue;
+          }
         }
       }
 
-      // Check for inline math \( ... \)
-      if (text.startsWith('\\(', i)) {
+      // Inline math \( ... \)
+      if (text.startsWith('\\(', i) && !isEscaped(i, text)) {
         const endIdx = text.indexOf('\\)', i + 2);
         if (endIdx !== -1) {
-          tokens.push({ type: 'inline-math', content: text.substring(i + 2, endIdx) });
+          tokens.push({ type: 'inline-math', content: text.slice(i + 2, endIdx) });
           i = endIdx + 2;
           continue;
         }
       }
 
-      // Check for inline math $ ... $
-      if (text[i] === '$' && !isEscaped(i)) {
-        const endIdx = text.indexOf('$', i + 1);
-        // Ensure the end is not escaped either
-        if (endIdx !== -1 && !isEscaped(endIdx)) {
-          tokens.push({ type: 'inline-math', content: text.substring(i + 1, endIdx) });
+      // Inline math $ ... $
+      if (text[i] === '$' && !isEscaped(i, text)) {
+        let endIdx = i + 1;
+        while (endIdx < len) {
+          if (text[endIdx] === '$' && !isEscaped(endIdx, text)) break;
+          endIdx++;
+        }
+        if (endIdx < len) {
+          tokens.push({ type: 'inline-math', content: text.slice(i + 1, endIdx) });
           i = endIdx + 1;
           continue;
         }
       }
 
-      // Read plain text segment
-      let plainCharStart = i;
+      // Plain text run
+      const start = i;
+      i++;
       while (i < len) {
         if (
-          text.startsWith('\\[', i) ||
-          text.startsWith('$$', i) ||
-          text.startsWith('\\(', i) ||
-          text.slice(i).match(/^\\begin\s*\{(equation\*?|align\*?|gather\*?|multline\*?|eqnarray\*?|matrix)\}/i) ||
-          (text[i] === '$' && !isEscaped(i))
+          (text[i] === '$' && !isEscaped(i, text)) ||
+          (text[i] === '\\' &&
+            !isEscaped(i, text) &&
+            (text.startsWith('\\[', i) ||
+              text.startsWith('\\(', i) ||
+              (text.startsWith('\\begin', i) && MATH_ENV_REGEX.test(text.slice(i)))))
         ) {
           break;
         }
         i++;
       }
-      tokens.push({ type: 'text', content: text.substring(plainCharStart, i) });
+      tokens.push({ type: 'text', content: text.slice(start, i) });
     }
 
     return tokens.map((token, idx) => {
       if (token.type === 'inline-math') {
-        try {
-          const html = katex.renderToString(token.content, { displayMode: false, throwOnError: false });
-          return (
-            <span 
-              key={idx} 
-              dangerouslySetInnerHTML={{ __html: html }} 
-              className="inline-block px-0.5 max-w-full overflow-x-auto align-middle"
-            />
-          );
-        } catch (e) {
-          return <span key={idx} className="text-red-500 font-mono bg-red-50 px-1 rounded">${token.content}$</span>;
-        }
-      } else if (token.type === 'block-math') {
-        try {
-          const html = katex.renderToString(token.content, { displayMode: true, throwOnError: false });
-          return (
-            <div 
-              key={idx} 
-              dangerouslySetInnerHTML={{ __html: html }} 
-              className="my-3 py-2 bg-slate-50/50 rounded overflow-x-auto block-math"
-            />
-          );
-        } catch (e) {
-          return <pre key={idx} className="text-red-500 font-mono bg-red-50 p-2 rounded overflow-x-auto text-xs my-2">\[{token.content}\]</pre>;
-        }
-      } else {
-        // Plain text sanitization of LaTeX escapes:
-        // Replace \\ line endings, \$ with $, \% with %, \& with &, \{ with {, \} with }
-        const sanitized = token.content
-          .replace(/\\\\\s*$/gm, '\n') // LaTeX newlines
-          .replace(/\\\\\s*/g, '\n')
-          .replace(/\\\$/g, '$')
-          .replace(/\\%/g, '%')
-          .replace(/\\&/g, '&')
-          .replace(/\\{/g, '{')
-          .replace(/\\}/g, '}');
-
-        return <span key={idx} className="whitespace-pre-line leading-relaxed">{sanitized}</span>;
+        const html = renderKatexCached(token.content, false);
+        return (
+          <span
+            key={idx}
+            dangerouslySetInnerHTML={{ __html: html }}
+            className="inline-block px-0.5 max-w-full overflow-x-auto align-middle"
+          />
+        );
       }
-    });
-  }, [text]);
 
-  return <div className={`leading-relaxed ${className}`}>{renderedContent}</div>;
+      if (token.type === 'block-math') {
+        const html = renderKatexCached(token.content, true);
+        return (
+          <div
+            key={idx}
+            dangerouslySetInnerHTML={{ __html: html }}
+            className={`my-2.5 py-2 px-3 rounded-lg overflow-x-auto ${
+              darkSurface ? 'bg-white/[0.03]' : 'bg-slate-50'
+            }`}
+          />
+        );
+      }
+
+      const sanitized = sanitizePlainSegment(token.content);
+      return (
+        <span key={idx} className="whitespace-pre-line leading-relaxed">
+          {sanitized}
+        </span>
+      );
+    });
+  }, [text, darkSurface]);
+
+  return <div className={`leading-relaxed ${className}`}>{renderedNodes}</div>;
 };
+
+export const LatexRenderer = React.memo(LatexRendererComponent);
 export default LatexRenderer;

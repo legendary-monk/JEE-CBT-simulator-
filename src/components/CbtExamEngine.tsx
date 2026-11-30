@@ -3,70 +3,83 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useRef } from 'react';
-import { Question, Attempt, QuestionResponse, MarkingScheme, Test, QuestionState } from '../types';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import {
+  Question,
+  Attempt,
+  QuestionResponse,
+  MarkingScheme,
+  Test,
+  QuestionState,
+  ExamConfig,
+  TelemetryEvent,
+} from '../types';
 import { LatexRenderer } from './LatexRenderer';
-import { isNumericalMatch } from '../parser';
+import { ExamTimer } from './ExamTimer';
+import { isNumericalMatch } from '../utils/latexParser';
+import { getQuestionMaxMarks, getQuestionPenaltyMagnitude } from '../utils/analyticsEngine';
 import { saveAttempt } from '../db';
-import { 
-  Tv, 
-  HelpCircle, 
-  AlertTriangle, 
-  ChevronRight, 
+import {
+  AlertTriangle,
+  ChevronRight,
   ChevronLeft,
-  RotateCcw, 
-  CheckCircle, 
-  Maximize2, 
-  User, 
-  FileText, 
-  Clock, 
-  Layout, 
-  CornerDownRight,
+  CheckCircle,
+  Maximize2,
+  User,
+  FileText,
+  HelpCircle,
   ShieldAlert,
-  Info,
   X,
   Grid,
-  Check
+  Lock,
+  Unlock,
 } from 'lucide-react';
 
 interface CbtExamEngineProps {
   test: Test;
   markingScheme: MarkingScheme;
+  examConfig: ExamConfig;
   candidateName: string;
   onExamSubmitted: (attempt: Attempt) => void;
   onExit: () => void;
-  resumeAttempt?: Attempt | null; // support resume state
+  resumeAttempt?: Attempt | null;
 }
 
 export const JeeShapeIcon: React.FC<{
-  type: 'NOT_VISITED' | 'NOT_ANSWERED' | 'ANSWERED' | 'MARKED_FOR_REVIEW' | 'ANSWERED_AND_MARKED_FOR_REVIEW';
+  type: QuestionState;
   text: string;
   size?: string;
-}> = ({ type, text, size = 'w-9 h-9' }) => {
+}> = React.memo(({ type, text, size = 'w-9 h-9' }) => {
   let content = null;
 
   switch (type) {
     case 'NOT_VISITED':
       content = (
         <svg viewBox="0 0 42 42" className="w-full h-full">
-          <rect x="3" y="3" width="36" height="36" rx="4" fill="#ffffff" stroke="#94a3b8" strokeWidth="1" />
-          <text x="21" y="25" textAnchor="middle" fill="#334155" fontSize="12" fontWeight="bold">{text}</text>
+          <rect x="3" y="3" width="36" height="36" rx="4" fill="#ffffff" stroke="#94a3b8" strokeWidth="1.2" />
+          <text x="21" y="25" textAnchor="middle" fill="#334155" fontSize="12" fontWeight="700">
+            {text}
+          </text>
         </svg>
       );
       break;
     case 'NOT_ANSWERED':
       content = (
         <svg viewBox="0 0 42 42" className="w-full h-full">
-          <path d="M 3 3 L 39 3 L 39 27 L 21 39 L 3 27 Z" fill="#e03b24" />
-          <text x="21" y="22" textAnchor="middle" fill="#ffffff" fontSize="12" fontWeight="bold">{text}</text>
+          <path d="M 3 3 L 39 3 L 39 27 L 21 39 L 3 27 Z" fill="#dc2626" />
+          <text x="21" y="22" textAnchor="middle" fill="#ffffff" fontSize="12" fontWeight="700">
+            {text}
+          </text>
         </svg>
       );
       break;
     case 'ANSWERED':
       content = (
         <svg viewBox="0 0 42 42" className="w-full h-full">
-          <path d="M 3 39 L 39 39 L 39 15 L 21 3 L 3 15 Z" fill="#2baf2b" />
-          <text x="21" y="28" textAnchor="middle" fill="#ffffff" fontSize="12" fontWeight="bold">{text}</text>
+          <path d="M 3 39 L 39 39 L 39 15 L 21 3 L 3 15 Z" fill="#16a34a" />
+          <text x="21" y="28" textAnchor="middle" fill="#ffffff" fontSize="12" fontWeight="700">
+            {text}
+          </text>
         </svg>
       );
       break;
@@ -74,7 +87,9 @@ export const JeeShapeIcon: React.FC<{
       content = (
         <svg viewBox="0 0 42 42" className="w-full h-full">
           <circle cx="21" cy="21" r="17" fill="#7c3aed" />
-          <text x="21" y="25" textAnchor="middle" fill="#ffffff" fontSize="12" fontWeight="bold">{text}</text>
+          <text x="21" y="25" textAnchor="middle" fill="#ffffff" fontSize="12" fontWeight="700">
+            {text}
+          </text>
         </svg>
       );
       break;
@@ -82,610 +97,663 @@ export const JeeShapeIcon: React.FC<{
       content = (
         <svg viewBox="0 0 42 42" className="w-full h-full">
           <circle cx="21" cy="21" r="17" fill="#7c3aed" />
-          <circle cx="32" cy="32" r="6" fill="#2baf2b" />
+          <circle cx="32" cy="32" r="6" fill="#16a34a" />
           <circle cx="32" cy="32" r="2" fill="#ffffff" />
-          <text x="21" y="25" textAnchor="middle" fill="#ffffff" fontSize="12" fontWeight="bold">{text}</text>
+          <text x="21" y="25" textAnchor="middle" fill="#ffffff" fontSize="12" fontWeight="700">
+            {text}
+          </text>
         </svg>
       );
       break;
   }
 
-  return <div className={`${size} flex-shrink-0 select-none`}>{content}</div>;
-};
+  return <div className={`${size} shrink-0 select-none`}>{content}</div>;
+});
+
+function getDeviceId(): string {
+  let id = localStorage.getItem('jee_device_id');
+  if (!id) {
+    id = Math.random().toString(36).substring(2);
+    localStorage.setItem('jee_device_id', id);
+  }
+  return id;
+}
 
 export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
   test,
   markingScheme,
+  examConfig,
   candidateName,
   onExamSubmitted,
   onExit,
   resumeAttempt = null,
 }) => {
-  const [isStarted, setIsStarted] = useState(false);
-  const [readInstructions, setReadInstructions] = useState(false);
-  const [currentQuestionId, setCurrentQuestionId] = useState<string>('');
+  const durationSeconds = Math.max(60, (examConfig.durationMinutes || 180) * 60);
+
+  const [isStarted, setIsStarted] = useState(Boolean(resumeAttempt));
+  const [readInstructions, setReadInstructions] = useState(Boolean(resumeAttempt));
+  const [currentQuestionId, setCurrentQuestionId] = useState<string>(
+    resumeAttempt?.lastActiveQuestionId || test.questions[0]?.id || ''
+  );
+  const [activeSubject, setActiveSubject] = useState<string>(() => {
+    const startQ = test.questions.find((q) => q.id === resumeAttempt?.lastActiveQuestionId) || test.questions[0];
+    return startQ?.subject || 'Unclassified';
+  });
+
   const [isSubmitModalOpen, setIsSubmitModalOpen] = useState(false);
-  const [isFullscreen, setIsFullscreen] = useState(false);
-  const [multiTabConflict, setMultiTabConflict] = useState(false);
-  const [examEndTimestamp, setExamEndTimestamp] = useState<number>(0);
-
-  // Active Subject tab
-  const [activeSubject, setActiveSubject] = useState<string>('');
-
-  // Custom visual state controls
-  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
-  const [textSize, setTextSize] = useState<'sm' | 'base' | 'lg'>('base');
+  const [isExitModalOpen, setIsExitModalOpen] = useState(false);
   const [isInstructionsModalOpen, setIsInstructionsModalOpen] = useState(false);
   const [isQuestionPaperModalOpen, setIsQuestionPaperModalOpen] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [multiTabConflict, setMultiTabConflict] = useState(false);
+  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const [textSize, setTextSize] = useState<'sm' | 'base' | 'lg'>('base');
+  const [bonusUnlocked, setBonusUnlocked] = useState(false);
 
-  const getDeviceId = () => {
-    let id = localStorage.getItem('jee_device_id');
-    if (!id) {
-      id = Math.random().toString(36).substring(2);
-      localStorage.setItem('jee_device_id', id);
-    }
-    return id;
-  };
+  const [examEndTimestamp, setExamEndTimestamp] = useState<number>(
+    resumeAttempt?.examEndTimestamp || Date.now() + durationSeconds * 1000
+  );
 
-  // Local storage session lease to prevent multi-tab corruption
-  const attemptIdRef = useRef<string>(resumeAttempt?.id || Math.random().toString(36).slice(2));
-  const timerRef = useRef<NodeJS.Timeout | null>(null);
-  const lastTickRef = useRef<number>(Date.now());
-  const hasSubmittedRef = useRef(false);
-
-  // Performance-optimizing state references to avoid timer write-storm
-  const currentQuestionIdRef = useRef<string>(currentQuestionId);
-  const dirtyRef = useRef<boolean>(false);
+  // Refs for zero-lag telemetry & persistence (never trigger React re-renders every second)
+  const attemptIdRef = useRef<string>(resumeAttempt?.id || (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2)));
   const startTimeRef = useRef<number>(resumeAttempt?.startTime || Date.now());
-  const timeLeftRef = useRef<number>(180 * 60);
-  const responsesRef = useRef<Record<string, QuestionResponse>>({});
-  const tabSwitchCountRef = useRef<number>(0);
+  const timeLeftRef = useRef<number>(resumeAttempt?.timeLeftSeconds ?? durationSeconds);
+  const currentQuestionIdRef = useRef<string>(currentQuestionId);
+  const activeSubjectRef = useRef<string>(activeSubject);
+  const questionEnteredAtRef = useRef<number | null>(null);
+  const isTabHiddenRef = useRef<boolean>(false);
+  const telemetryRef = useRef<TelemetryEvent[]>(resumeAttempt?.telemetryEvents ? [...resumeAttempt.telemetryEvents] : []);
+  const dirtyRef = useRef<boolean>(false);
+  const hasSubmittedRef = useRef<boolean>(false);
+  const tabSwitchCountRef = useRef<number>(resumeAttempt?.tabSwitchCount || 0);
   const lastViolationRef = useRef<number>(0);
-  const touchStartRef = useRef<number | null>(null);
-  const touchEndRef = useRef<number | null>(null);
 
-  // Sync state refs with active React states
-  useEffect(() => {
-    currentQuestionIdRef.current = currentQuestionId;
-  }, [currentQuestionId]);
+  // Initialize responses synchronously
+  const buildInitialResponses = useCallback((): Record<string, QuestionResponse> => {
+    if (resumeAttempt) {
+      const cloned: Record<string, QuestionResponse> = {};
+      for (const q of test.questions) {
+        const existing = resumeAttempt.responses[q.id];
+        cloned[q.id] = existing
+          ? { ...existing }
+          : {
+              questionId: q.id,
+              answer: '',
+              timeSpentSeconds: 0,
+              activeTimeMs: 0,
+              visitCount: 0,
+              answerChangeCount: 0,
+              isMarkedForReview: false,
+              isAnswered: false,
+              state: 'NOT_VISITED',
+              isCorrect: null,
+              earnedMarks: null,
+              selfAssessment: null,
+            };
+      }
+      return cloned;
+    }
 
-  // Wrappers to guarantee synchronous ref updates for persistence
-  const [responsesState, _setResponses] = useState<Record<string, QuestionResponse>>({});
-  const setResponses = (updater: React.SetStateAction<Record<string, QuestionResponse>>) => {
-    _setResponses(prev => {
+    const fresh: Record<string, QuestionResponse> = {};
+    test.questions.forEach((q, idx) => {
+      fresh[q.id] = {
+        questionId: q.id,
+        answer: '',
+        timeSpentSeconds: 0,
+        activeTimeMs: 0,
+        visitCount: idx === 0 ? 1 : 0,
+        answerChangeCount: 0,
+        isMarkedForReview: false,
+        isAnswered: false,
+        state: idx === 0 ? 'NOT_ANSWERED' : 'NOT_VISITED',
+        isCorrect: null,
+        earnedMarks: null,
+        selfAssessment: null,
+      };
+    });
+    return fresh;
+  }, [resumeAttempt, test.questions]);
+
+  const [responses, _setResponses] = useState<Record<string, QuestionResponse>>(buildInitialResponses);
+  const responsesRef = useRef<Record<string, QuestionResponse>>(responses);
+  const [tabSwitchCount, _setTabSwitchCount] = useState<number>(resumeAttempt?.tabSwitchCount || 0);
+
+  const setResponses = useCallback((updater: React.SetStateAction<Record<string, QuestionResponse>>) => {
+    _setResponses((prev) => {
       const next = typeof updater === 'function' ? updater(prev) : updater;
       responsesRef.current = next;
       dirtyRef.current = true;
       return next;
     });
-  };
-  const responses = responsesState;
+  }, []);
 
-  const [tabSwitchCountState, _setTabSwitchCount] = useState(0);
-  const setTabSwitchCount = (updater: React.SetStateAction<number>) => {
-    _setTabSwitchCount(prev => {
-      const next = typeof updater === 'function' ? updater(prev) : updater;
-      tabSwitchCountRef.current = next;
-      dirtyRef.current = true;
-      return next;
-    });
-  };
-  const tabSwitchCount = tabSwitchCountState;
-
-  const [timeLeftState, _setTimeLeft] = useState(180 * 60);
-  const setTimeLeft = (updater: React.SetStateAction<number>) => {
-    _setTimeLeft(prev => {
-      const next = typeof updater === 'function' ? updater(prev) : updater;
-      timeLeftRef.current = next;
-      return next;
-    });
-  };
-  const timeLeft = timeLeftState;
-
-  // Flush to IndexedDB only when dirty
-  const flushToStorage = (forceHeartbeat = false) => {
-    if (!isStarted || multiTabConflict || Object.keys(responsesRef.current).length === 0) return;
-    if (!dirtyRef.current && !forceHeartbeat) return;
-
-    const attempt: Attempt = {
-      id: attemptIdRef.current,
-      testId: test.id,
-      testName: test.name,
-      candidateName,
-      startTime: startTimeRef.current,
-      endTime: null,
-      timeLeftSeconds: timeLeftRef.current,
-      examEndTimestamp,
-      responses: responsesRef.current,
-      markingScheme,
-      isSubmitted: false,
-      tabSwitchCount: tabSwitchCountRef.current,
-      deviceId: getDeviceId(),
-      lastHeartbeatAt: Date.now()
-    };
-
-    saveAttempt(attempt)
-      .then(() => {
-        dirtyRef.current = false;
-      })
-      .catch(err => console.error("Database save failed", err));
-  };
-
-  // Run periodic flush to db every 10 seconds
   useEffect(() => {
-    if (!isStarted || multiTabConflict) return;
+    currentQuestionIdRef.current = currentQuestionId;
+  }, [currentQuestionId]);
 
-    const interval = setInterval(() => {
-      flushToStorage(true); // force heartbeat
-    }, 10000);
-
-    return () => clearInterval(interval);
-  }, [isStarted, multiTabConflict]);
-
-  // Flush on visibility changes (hidden) or before page unload to prevent data loss
   useEffect(() => {
-    if (!isStarted) return;
+    activeSubjectRef.current = activeSubject;
+  }, [activeSubject]);
 
-    const handleBeforeUnload = () => {
-      flushToStorage();
-    };
-
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'hidden') {
-        flushToStorage();
-      }
-    };
-
-    window.addEventListener('beforeunload', handleBeforeUnload);
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-
-    return () => {
-      window.removeEventListener('beforeunload', handleBeforeUnload);
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-    };
-  }, [isStarted]);
-
-  // Get list of distinct subjects
-  const subjects = React.useMemo(() => {
-    const list = Array.from(new Set(test.questions.map(q => q.subject)));
-    return list.length > 0 ? list : ['Unclassified'];
-  }, [test.questions]);
-
-  // Group questions by subject
-  const questionsBySubject = React.useMemo(() => {
-    const groups: Record<string, Question[]> = {};
-    subjects.forEach(sub => {
-      groups[sub] = test.questions.filter(q => q.subject === sub);
+  const pushTelemetry = useCallback((event: Omit<TelemetryEvent, 'timestamp'>, customTs?: number) => {
+    telemetryRef.current.push({
+      ...event,
+      timestamp: customTs ?? Date.now(),
     });
-    return groups;
-  }, [test.questions, subjects]);
+    dirtyRef.current = true;
+  }, []);
 
-  // Current question object
-  const currentQuestion = React.useMemo(() => {
-    return test.questions.find(q => q.id === currentQuestionId);
-  }, [test.questions, currentQuestionId]);
+  /**
+   * Commits elapsed active ms on the current question into responsesRef WITHOUT forcing a React re-render
+   * unless `syncState` is true.
+   */
+  const commitActiveQuestionElapsed = useCallback((now: number, syncState = false) => {
+    const qId = currentQuestionIdRef.current;
+    const enteredAt = questionEnteredAtRef.current;
+    if (!qId || enteredAt === null || isTabHiddenRef.current || now <= enteredAt) return;
 
-  // Initialize Exam State
+    const deltaMs = now - enteredAt;
+    questionEnteredAtRef.current = now;
+
+    const entry = responsesRef.current[qId];
+    if (!entry) return;
+
+    const nextActiveMs = (entry.activeTimeMs ?? entry.timeSpentSeconds * 1000) + deltaMs;
+    const updatedEntry: QuestionResponse = {
+      ...entry,
+      activeTimeMs: nextActiveMs,
+      timeSpentSeconds: Math.round(nextActiveMs / 1000),
+    };
+
+    responsesRef.current = {
+      ...responsesRef.current,
+      [qId]: updatedEntry,
+    };
+    dirtyRef.current = true;
+
+    if (syncState) {
+      _setResponses(responsesRef.current);
+    }
+  }, []);
+
+  const flushToStorage = useCallback(
+    (forceHeartbeat = false) => {
+      if (!isStarted || multiTabConflict || hasSubmittedRef.current) return;
+      const now = Date.now();
+      commitActiveQuestionElapsed(now, false);
+      if (!dirtyRef.current && !forceHeartbeat) return;
+
+      const snapshotAttempt: Attempt = {
+        id: attemptIdRef.current,
+        testId: test.id,
+        testName: test.name,
+        candidateName,
+        startTime: startTimeRef.current,
+        endTime: null,
+        timeLeftSeconds: timeLeftRef.current,
+        examEndTimestamp,
+        responses: responsesRef.current,
+        markingScheme,
+        examConfig,
+        telemetryEvents: telemetryRef.current,
+        lastActiveQuestionId: currentQuestionIdRef.current,
+        isSubmitted: false,
+        tabSwitchCount: tabSwitchCountRef.current,
+        deviceId: getDeviceId(),
+        lastHeartbeatAt: now,
+      };
+
+      saveAttempt(snapshotAttempt)
+        .then(() => {
+          dirtyRef.current = false;
+        })
+        .catch((err) => console.error('IndexedDB flush failed:', err));
+    },
+    [isStarted, multiTabConflict, commitActiveQuestionElapsed, test.id, test.name, candidateName, examEndTimestamp, markingScheme, examConfig]
+  );
+
+  // Register multi-tab lease
   useEffect(() => {
     const deviceId = getDeviceId();
-    
-    if (resumeAttempt) {
-      if (resumeAttempt.deviceId && resumeAttempt.deviceId !== deviceId) {
-        const isAlive = resumeAttempt.lastHeartbeatAt && (Date.now() - resumeAttempt.lastHeartbeatAt < 20000);
-        if (isAlive) {
-          setMultiTabConflict(true);
-          return;
-        }
-      }
-
-      setResponses(resumeAttempt.responses);
-      setTimeLeft(resumeAttempt.timeLeftSeconds);
-      setTabSwitchCount(resumeAttempt.tabSwitchCount);
-      setExamEndTimestamp(resumeAttempt.examEndTimestamp || (Date.now() + (resumeAttempt.timeLeftSeconds * 1000)));
-      setIsStarted(true);
-      setReadInstructions(true);
-      
-      // Find first question ID
-      if (test.questions.length > 0) {
-        setCurrentQuestionId(test.questions[0].id);
-        setActiveSubject(test.questions[0].subject);
-      }
-    } else {
-      // Initialize fresh attempt state
-      const initialResponses: Record<string, QuestionResponse> = {};
-      test.questions.forEach((q, idx) => {
-        initialResponses[q.id] = {
-          questionId: q.id,
-          answer: '',
-          timeSpentSeconds: 0,
-          isMarkedForReview: false,
-          isAnswered: false,
-          state: idx === 0 ? 'NOT_ANSWERED' : 'NOT_VISITED', // first question is instantly visited
-          isCorrect: null,
-          earnedMarks: null,
-          selfAssessment: null
-        };
-      });
-
-      setResponses(initialResponses);
-      setTimeLeft(3 * 60 * 60); // 3 hours
-      setExamEndTimestamp(Date.now() + 3 * 60 * 60 * 1000);
-      
-      if (test.questions.length > 0) {
-        setCurrentQuestionId(test.questions[0].id);
-        setActiveSubject(test.questions[0].subject);
+    if (resumeAttempt?.deviceId && resumeAttempt.deviceId !== deviceId) {
+      const isAlive = resumeAttempt.lastHeartbeatAt && Date.now() - resumeAttempt.lastHeartbeatAt < 20000;
+      if (isAlive) {
+        setMultiTabConflict(true);
+        return;
       }
     }
 
-    // Register active attempt in local storage to block multi-tab corruption
     localStorage.setItem('jee_active_attempt_id', attemptIdRef.current);
-
-    const handleStorageEvent = (e: StorageEvent) => {
+    const onStorage = (e: StorageEvent) => {
       if (e.key === 'jee_active_attempt_id' && e.newValue !== attemptIdRef.current) {
         setMultiTabConflict(true);
       }
     };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [resumeAttempt]);
 
-    window.addEventListener('storage', handleStorageEvent);
-    return () => {
-      window.removeEventListener('storage', handleStorageEvent);
-    };
-  }, [test.questions, resumeAttempt]);
-
-  // Fullscreen support feature-detection
-  const isFullscreenSupported = typeof document !== 'undefined' && !!document.documentElement.requestFullscreen;
-  const isIOS = typeof navigator !== 'undefined' && (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
-  const useImmersiveFallback = !isFullscreenSupported || isIOS;
-
-  // Fullscreen tracker
+  // If resumed immediately, begin active question clock & log enter
   useEffect(() => {
-    if (useImmersiveFallback) return;
-
-    const onFullscreenChange = () => {
-      setIsFullscreen(!!document.fullscreenElement);
-    };
-    document.addEventListener('fullscreenchange', onFullscreenChange);
-    return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
-  }, [useImmersiveFallback]);
-
-  // Track compliance tab switching / blur with debouncing
-  useEffect(() => {
-    if (!isStarted || multiTabConflict) return;
-
-    const handleViolation = () => {
+    if (resumeAttempt && !multiTabConflict && currentQuestionIdRef.current) {
       const now = Date.now();
-      if (now - lastViolationRef.current < 400) {
-        return; // debounce duplicate firing
-      }
-      lastViolationRef.current = now;
-      setTabSwitchCount(prev => prev + 1);
-    };
-
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'hidden') {
-        handleViolation();
-      }
-    };
-
-    const handleBlur = () => {
-      handleViolation();
-    };
-
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    window.addEventListener('blur', handleBlur);
-
-    return () => {
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-      window.removeEventListener('blur', handleBlur);
-    };
-  }, [isStarted, multiTabConflict]);
-
-  // Heartbeat countdown timer & question time tracker (Does not churn on question navigation!)
-  useEffect(() => {
-    if (!isStarted || multiTabConflict) return;
-
-    const tick = () => {
-      const now = Date.now();
-      const remaining = Math.max(0, Math.round((examEndTimestamp - now) / 1000));
-      
-      // Update time tracking for the active question
-      const activeQId = currentQuestionIdRef.current;
-      if (activeQId) {
-        const delta = Math.round((now - lastTickRef.current) / 1000);
-        if (delta > 0) {
-          setResponses(prev => {
-            const entry = prev[activeQId];
-            if (entry) {
-              return {
-                ...prev,
-                [activeQId]: {
-                  ...entry,
-                  timeSpentSeconds: entry.timeSpentSeconds + delta
-                }
-              };
-            }
-            return prev;
-          });
-        }
-      }
-
-      lastTickRef.current = now;
-      setTimeLeft(remaining);
-
-      if (remaining <= 0) {
-        if (timerRef.current) clearInterval(timerRef.current);
-        triggerAutoSubmit();
-      }
-    };
-
-    lastTickRef.current = Date.now();
-    timerRef.current = setInterval(tick, 1000);
-
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        tick(); // Force recompute accurately on foreground
-      }
-    };
-    
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-
-    return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-    };
-  }, [isStarted, multiTabConflict, examEndTimestamp]);
-
-  const enterFullscreen = () => {
-    if (useImmersiveFallback) {
-      setIsFullscreen(true);
-    } else {
-      try {
-        if (!document.fullscreenElement) {
-          document.documentElement.requestFullscreen()
-            .then(() => setIsFullscreen(true))
-            .catch(() => {
-              setIsFullscreen(true); // fall back to immersive if rejected
-            });
-        } else {
-          setIsFullscreen(true);
-        }
-      } catch (e) {
-        setIsFullscreen(true);
-      }
+      questionEnteredAtRef.current = now;
+      pushTelemetry(
+        {
+          type: 'question_enter',
+          questionId: currentQuestionIdRef.current,
+          subject: activeSubjectRef.current,
+        },
+        now
+      );
     }
-  };
+  }, [resumeAttempt, multiTabConflict, pushTelemetry]);
+
+  // Periodic background flush every 8 seconds (zero UI re-render!)
+  useEffect(() => {
+    if (!isStarted || multiTabConflict) return;
+    const id = window.setInterval(() => flushToStorage(true), 8000);
+    return () => window.clearInterval(id);
+  }, [isStarted, multiTabConflict, flushToStorage]);
+
+  // Visibility & beforeunload durability + accurate pause/resume of active question time
+  useEffect(() => {
+    if (!isStarted || multiTabConflict) return;
+
+    const onVisibilityChange = () => {
+      const now = Date.now();
+      if (document.visibilityState === 'hidden') {
+        commitActiveQuestionElapsed(now, false);
+        isTabHiddenRef.current = true;
+        questionEnteredAtRef.current = null;
+        pushTelemetry({ type: 'tab_hidden', questionId: currentQuestionIdRef.current }, now);
+
+        if (now - lastViolationRef.current > 500) {
+          lastViolationRef.current = now;
+          tabSwitchCountRef.current += 1;
+          _setTabSwitchCount(tabSwitchCountRef.current);
+        }
+        flushToStorage(true);
+      } else {
+        isTabHiddenRef.current = false;
+        questionEnteredAtRef.current = now;
+        pushTelemetry({ type: 'tab_visible', questionId: currentQuestionIdRef.current }, now);
+      }
+    };
+
+    const onBeforeUnload = () => {
+      flushToStorage(true);
+    };
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('beforeunload', onBeforeUnload);
+    };
+  }, [isStarted, multiTabConflict, commitActiveQuestionElapsed, pushTelemetry, flushToStorage]);
+
+  // Fullscreen listener
+  useEffect(() => {
+    const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', onFs);
+    return () => document.removeEventListener('fullscreenchange', onFs);
+  }, []);
+
+  // Subjects & Bonus gating (BITSAT-style)
+  const hasBonusQuestions = useMemo(() => test.questions.some((q) => q.isBonus), [test.questions]);
+  const mainQuestions = useMemo(() => test.questions.filter((q) => !q.isBonus), [test.questions]);
+
+  const visibleQuestions = useMemo(() => {
+    if (!hasBonusQuestions || bonusUnlocked) return test.questions;
+    return mainQuestions;
+  }, [test.questions, mainQuestions, hasBonusQuestions, bonusUnlocked]);
+
+  const allMainAttempted = useMemo(() => {
+    if (!hasBonusQuestions) return false;
+    return mainQuestions.every((q) => {
+      const r = responses[q.id];
+      return r && r.answer.trim() !== '' && (r.state === 'ANSWERED' || r.state === 'ANSWERED_AND_MARKED_FOR_REVIEW');
+    });
+  }, [hasBonusQuestions, mainQuestions, responses]);
+
+  const subjects = useMemo(() => {
+    const list = Array.from(new Set(visibleQuestions.map((q) => q.subject)));
+    return list.length > 0 ? list : ['Unclassified'];
+  }, [visibleQuestions]);
+
+  const questionsBySubject = useMemo(() => {
+    const map: Record<string, Question[]> = {};
+    subjects.forEach((s) => {
+      map[s] = visibleQuestions.filter((q) => q.subject === s);
+    });
+    return map;
+  }, [visibleQuestions, subjects]);
+
+  const currentQuestion = useMemo(
+    () => visibleQuestions.find((q) => q.id === currentQuestionId) || visibleQuestions[0],
+    [visibleQuestions, currentQuestionId]
+  );
+
+  const activeSubjectQuestions = questionsBySubject[activeSubject] || [];
+  const currentSubjectIndex = activeSubjectQuestions.findIndex((q) => q.id === currentQuestion?.id) + 1;
+
+  const sectionTypes = useMemo(
+    () => Array.from(new Set(activeSubjectQuestions.map((q) => q.answerType))),
+    [activeSubjectQuestions]
+  );
+
+  const getSectionStats = useCallback(
+    (subject: string) => {
+      const qList = questionsBySubject[subject] || [];
+      let answered = 0;
+      let notAnswered = 0;
+      let marked = 0;
+      let answeredMarked = 0;
+      let notVisited = 0;
+
+      for (const q of qList) {
+        const st = responses[q.id]?.state || 'NOT_VISITED';
+        if (st === 'NOT_VISITED') notVisited++;
+        else if (st === 'NOT_ANSWERED') notAnswered++;
+        else if (st === 'ANSWERED') answered++;
+        else if (st === 'MARKED_FOR_REVIEW') marked++;
+        else if (st === 'ANSWERED_AND_MARKED_FOR_REVIEW') answeredMarked++;
+      }
+
+      return { answered, notAnswered, marked, answeredMarked, notVisited, total: qList.length };
+    },
+    [questionsBySubject, responses]
+  );
+
+  const activeSectionStats = useMemo(() => getSectionStats(activeSubject), [getSectionStats, activeSubject]);
 
   const handleStartExam = () => {
-    setIsStarted(true);
-    enterFullscreen();
-  };
+    const now = Date.now();
+    startTimeRef.current = now;
+    const deadline = now + durationSeconds * 1000;
+    setExamEndTimestamp(deadline);
+    timeLeftRef.current = durationSeconds;
+    questionEnteredAtRef.current = now;
 
-  const handleVisitQuestion = (qId: string) => {
-    // Determine the subject of the clicked question
-    const qObj = test.questions.find(q => q.id === qId);
-    if (qObj) {
-      setActiveSubject(qObj.subject);
+    const firstQ = visibleQuestions[0];
+    if (firstQ) {
+      setCurrentQuestionId(firstQ.id);
+      setActiveSubject(firstQ.subject);
+      currentQuestionIdRef.current = firstQ.id;
+      activeSubjectRef.current = firstQ.subject;
+      telemetryRef.current = [
+        { type: 'exam_start', timestamp: now },
+        { type: 'question_enter', timestamp: now, questionId: firstQ.id, subject: firstQ.subject },
+      ];
     }
 
-    setResponses(prev => {
-      const current = prev[qId];
-      if (current && current.state === 'NOT_VISITED') {
+    setIsStarted(true);
+    // Persist initial started attempt immediately so reload right after start works!
+    setTimeout(() => flushToStorage(true), 50);
+  };
+
+  const handleVisitQuestion = useCallback(
+    (targetQId: string) => {
+      const targetQ = visibleQuestions.find((q) => q.id === targetQId);
+      if (!targetQ) return;
+
+      const now = Date.now();
+      const prevQId = currentQuestionIdRef.current;
+      const prevSubj = activeSubjectRef.current;
+
+      if (prevQId && prevQId !== targetQId) {
+        commitActiveQuestionElapsed(now, false);
+        pushTelemetry({ type: 'question_leave', questionId: prevQId, subject: prevSubj }, now);
+      }
+
+      if (targetQ.subject !== prevSubj) {
+        pushTelemetry({ type: 'subject_switch', subject: targetQ.subject, previousValue: prevSubj }, now);
+        setActiveSubject(targetQ.subject);
+        activeSubjectRef.current = targetQ.subject;
+      }
+
+      questionEnteredAtRef.current = now;
+      if (prevQId !== targetQId) {
+        pushTelemetry({ type: 'question_enter', questionId: targetQId, subject: targetQ.subject }, now);
+      }
+
+      setResponses((prev) => {
+        const cur = prev[targetQId];
+        if (!cur) return prev;
+        const nextVisits = prevQId !== targetQId ? (cur.visitCount || 0) + 1 : cur.visitCount || 1;
         return {
           ...prev,
-          [qId]: { ...current, state: 'NOT_ANSWERED' }
+          [targetQId]: {
+            ...cur,
+            visitCount: nextVisits,
+            state: cur.state === 'NOT_VISITED' ? 'NOT_ANSWERED' : cur.state,
+          },
         };
+      });
+
+      setCurrentQuestionId(targetQId);
+      currentQuestionIdRef.current = targetQId;
+    },
+    [visibleQuestions, commitActiveQuestionElapsed, pushTelemetry, setResponses]
+  );
+
+  const goToNextQuestion = useCallback(() => {
+    const idx = visibleQuestions.findIndex((q) => q.id === currentQuestionIdRef.current);
+    if (idx !== -1 && idx < visibleQuestions.length - 1) {
+      handleVisitQuestion(visibleQuestions[idx + 1].id);
+    }
+  }, [visibleQuestions, handleVisitQuestion]);
+
+  const goToPreviousQuestion = useCallback(() => {
+    const idx = visibleQuestions.findIndex((q) => q.id === currentQuestionIdRef.current);
+    if (idx > 0) {
+      handleVisitQuestion(visibleQuestions[idx - 1].id);
+    }
+  }, [visibleQuestions, handleVisitQuestion]);
+
+  const handleAnswerChange = useCallback(
+    (value: string) => {
+      const qId = currentQuestionIdRef.current;
+      if (!qId) return;
+      const qObj = visibleQuestions.find((q) => q.id === qId);
+      const filtered = qObj?.answerType === 'numerical' ? value.replace(/[^0-9.eE+-]/g, '') : value;
+
+      const prevAnswer = responsesRef.current[qId]?.answer || '';
+      if (prevAnswer !== filtered) {
+        pushTelemetry({
+          type: 'answer_select',
+          questionId: qId,
+          subject: qObj?.subject,
+          value: filtered,
+          previousValue: prevAnswer,
+        });
       }
-      return prev;
-    });
-    setCurrentQuestionId(qId);
-  };
 
-  // NTA Semantics: Save & Next
-  const handleSaveAndNext = () => {
-    if (!currentQuestionId) return;
+      setResponses((prev) => {
+        const cur = prev[qId];
+        if (!cur) return prev;
+        const changed = prevAnswer.trim() !== '' && filtered.trim() !== '' && prevAnswer !== filtered;
+        let nextState = cur.state;
+        if (nextState === 'ANSWERED') nextState = 'NOT_ANSWERED';
+        if (nextState === 'ANSWERED_AND_MARKED_FOR_REVIEW') nextState = 'MARKED_FOR_REVIEW';
 
-    const answerValue = responses[currentQuestionId]?.answer || '';
-    const hasAnswer = answerValue.trim() !== '';
+        return {
+          ...prev,
+          [qId]: {
+            ...cur,
+            answer: filtered,
+            answerChangeCount: (cur.answerChangeCount || 0) + (changed ? 1 : 0),
+            state: nextState,
+            isAnswered: false,
+          },
+        };
+      });
+    },
+    [visibleQuestions, pushTelemetry, setResponses]
+  );
 
-    setResponses(prev => {
-      const current = prev[currentQuestionId];
-      const newState: QuestionState = hasAnswer ? 'ANSWERED' : 'NOT_ANSWERED';
+  const handleSaveAndNext = useCallback(() => {
+    const qId = currentQuestionIdRef.current;
+    if (!qId) return;
+    const cur = responsesRef.current[qId];
+    const hasAnswer = Boolean(cur && cur.answer.trim() !== '');
+
+    if (hasAnswer) {
+      pushTelemetry({
+        type: 'answer_save',
+        questionId: qId,
+        subject: activeSubjectRef.current,
+        value: cur.answer,
+      });
+    }
+
+    setResponses((prev) => {
+      const entry = prev[qId];
+      if (!entry) return prev;
       return {
         ...prev,
-        [currentQuestionId]: {
-          ...current,
+        [qId]: {
+          ...entry,
           isAnswered: hasAnswer,
           isMarkedForReview: false,
-          state: newState
-        }
+          state: hasAnswer ? 'ANSWERED' : 'NOT_ANSWERED',
+        },
       };
     });
 
     goToNextQuestion();
-  };
+    // Flush silently on save for rock-solid refresh durability
+    setTimeout(() => flushToStorage(false), 30);
+  }, [pushTelemetry, setResponses, goToNextQuestion, flushToStorage]);
 
-  // NTA Semantics: Mark for Review & Next
-  const handleMarkForReviewAndNext = () => {
-    if (!currentQuestionId) return;
+  const handleMarkForReviewAndNext = useCallback(() => {
+    const qId = currentQuestionIdRef.current;
+    if (!qId) return;
+    const cur = responsesRef.current[qId];
+    const hasAnswer = Boolean(cur && cur.answer.trim() !== '');
 
-    const answerValue = responses[currentQuestionId]?.answer || '';
-    const hasAnswer = answerValue.trim() !== '';
+    pushTelemetry({
+      type: 'mark_review',
+      questionId: qId,
+      subject: activeSubjectRef.current,
+      value: cur?.answer || '',
+    });
 
-    setResponses(prev => {
-      const current = prev[currentQuestionId];
-      const newState: QuestionState = hasAnswer 
-        ? 'ANSWERED_AND_MARKED_FOR_REVIEW' 
-        : 'MARKED_FOR_REVIEW';
+    setResponses((prev) => {
+      const entry = prev[qId];
+      if (!entry) return prev;
       return {
         ...prev,
-        [currentQuestionId]: {
-          ...current,
+        [qId]: {
+          ...entry,
+          isAnswered: hasAnswer,
           isMarkedForReview: true,
-          state: newState
-        }
+          state: hasAnswer ? 'ANSWERED_AND_MARKED_FOR_REVIEW' : 'MARKED_FOR_REVIEW',
+        },
       };
     });
 
     goToNextQuestion();
-  };
+    setTimeout(() => flushToStorage(false), 30);
+  }, [pushTelemetry, setResponses, goToNextQuestion, flushToStorage]);
 
-  // NTA Semantics: Clear Response
-  const handleClearResponse = () => {
-    if (!currentQuestionId) return;
+  const handleClearResponse = useCallback(() => {
+    const qId = currentQuestionIdRef.current;
+    if (!qId) return;
+    const prevVal = responsesRef.current[qId]?.answer || '';
 
-    setResponses(prev => {
-      const current = prev[currentQuestionId];
+    pushTelemetry({
+      type: 'answer_clear',
+      questionId: qId,
+      subject: activeSubjectRef.current,
+      previousValue: prevVal,
+    });
+
+    setResponses((prev) => {
+      const entry = prev[qId];
+      if (!entry) return prev;
       return {
         ...prev,
-        [currentQuestionId]: {
-          ...current,
+        [qId]: {
+          ...entry,
           answer: '',
           isAnswered: false,
           isMarkedForReview: false,
-          state: 'NOT_ANSWERED'
-        }
+          state: 'NOT_ANSWERED',
+        },
       };
     });
-  };
+  }, [pushTelemetry, setResponses]);
 
-  const goToNextQuestion = () => {
-    const currentIndex = test.questions.findIndex(q => q.id === currentQuestionId);
-    if (currentIndex !== -1 && currentIndex < test.questions.length - 1) {
-      const nextQId = test.questions[currentIndex + 1].id;
-      handleVisitQuestion(nextQId);
-    }
-  };
+  const gradeAttempt = useCallback(
+    (finalResponses: Record<string, QuestionResponse>): Record<string, QuestionResponse> => {
+      const graded: Record<string, QuestionResponse> = {};
 
-  // Answer change handler
-  const handleAnswerChange = (value: string) => {
-    if (!currentQuestionId) return;
+      for (const q of test.questions) {
+        const orig = finalResponses[q.id];
+        if (!orig) continue;
+        const resp = { ...orig };
+        const isCommitted =
+          (resp.state === 'ANSWERED' || resp.state === 'ANSWERED_AND_MARKED_FOR_REVIEW' || resp.isAnswered) &&
+          resp.answer.trim() !== '';
 
-    const isNumerical = currentQuestion?.answerType === 'numerical';
-    // Allow digits, decimal point, negative/positive signs, and exponential scientific notation (e/E)
-    const filteredValue = isNumerical ? value.replace(/[^0-9.eE+-]/g, '') : value;
-
-    setResponses(prev => {
-      const current = prev[currentQuestionId];
-      if (!current) return prev;
-      
-      // I2: State Machine Closure - Modifying an answer dirties the state.
-      // It must be downgraded from a committed state until Save & Next is clicked.
-      let newState = current.state;
-      if (newState === 'ANSWERED') newState = 'NOT_ANSWERED';
-      if (newState === 'ANSWERED_AND_MARKED_FOR_REVIEW') newState = 'MARKED_FOR_REVIEW';
-
-      return {
-        ...prev,
-        [currentQuestionId]: {
-          ...current,
-          answer: filteredValue,
-          state: newState,
-          isAnswered: false // Pending commit via Save & Next or auto-commit on submit
-        }
-      };
-    });
-  };
-
-  // NTA Section stats counter
-  const getSectionStats = (subject: string) => {
-    const qList = questionsBySubject[subject] || [];
-    let answered = 0;
-    let notAnswered = 0;
-    let marked = 0;
-    let answeredMarked = 0;
-    let notVisited = 0;
-
-    qList.forEach(q => {
-      const resp = responses[q.id];
-      if (!resp) return;
-      if (resp.state === 'NOT_VISITED') notVisited++;
-      else if (resp.state === 'NOT_ANSWERED') notAnswered++;
-      else if (resp.state === 'ANSWERED') answered++;
-      else if (resp.state === 'MARKED_FOR_REVIEW') marked++;
-      else if (resp.state === 'ANSWERED_AND_MARKED_FOR_REVIEW') answeredMarked++;
-    });
-
-    return { answered, notAnswered, marked, answeredMarked, notVisited, total: qList.length };
-  };
-
-  const getActiveSectionStats = () => {
-    return getSectionStats(activeSubject);
-  };
-
-  // Formatting Timer HH:MM:SS
-  const formatTime = (seconds: number) => {
-    const h = Math.floor(seconds / 3600);
-    const m = Math.floor((seconds % 3600) / 60);
-    const s = seconds % 60;
-    return `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
-  };
-
-  // Grade Objective Questions
-  const gradeAttempt = (finalResponses: Record<string, QuestionResponse>): Record<string, QuestionResponse> => {
-    const graded = { ...finalResponses };
-
-    test.questions.forEach(q => {
-      const resp = graded[q.id];
-      if (!resp) return;
-
-      const isValidState = resp.state === 'ANSWERED' || resp.state === 'ANSWERED_AND_MARKED_FOR_REVIEW';
-      const isAttempted = isValidState && resp.answer.trim() !== '';
-
-      if (!isAttempted) {
-        resp.isCorrect = false;
-        resp.earnedMarks = 0;
-        return;
-      }
-
-      if (q.answerType === 'mcq') {
-        const isCorrect = q.correctOptionId === resp.answer;
-        resp.isCorrect = isCorrect;
-        resp.earnedMarks = isCorrect ? markingScheme.mcqPositive : markingScheme.mcqNegative;
-      } else if (q.answerType === 'numerical') {
-        if (q.correctValue === null) {
+        if (!isCommitted) {
+          resp.isAnswered = false;
           resp.isCorrect = false;
-          resp.earnedMarks = markingScheme.numericalNoNegative ? 0 : markingScheme.numericalNegative;
-        } else {
-          const isCorrect = isNumericalMatch(resp.answer.trim(), q.correctValue, q.tolerance);
-          resp.isCorrect = isCorrect;
-          resp.earnedMarks = isCorrect 
-            ? markingScheme.numericalPositive 
-            : (markingScheme.numericalNoNegative ? 0 : markingScheme.numericalNegative);
+          resp.earnedMarks = 0;
+          graded[q.id] = resp;
+          continue;
         }
-      } else if (q.answerType === 'subjective') {
-        // Subjective questions cannot be auto-graded. 
-        // We set to null to trigger self-assessment later on!
-        resp.isCorrect = null;
-        resp.earnedMarks = null;
+
+        const posMarks = getQuestionMaxMarks(q, markingScheme);
+        const negMag = getQuestionPenaltyMagnitude(q, markingScheme);
+
+        if (q.answerType === 'mcq') {
+          const ok = q.correctOptionId === resp.answer;
+          resp.isCorrect = ok;
+          resp.earnedMarks = ok ? posMarks : -negMag;
+        } else if (q.answerType === 'numerical') {
+          const ok = q.correctValue !== null && isNumericalMatch(resp.answer.trim(), q.correctValue, q.tolerance);
+          resp.isCorrect = ok;
+          resp.earnedMarks = ok ? posMarks : -negMag;
+        } else {
+          resp.isCorrect = null;
+          resp.earnedMarks = null;
+        }
+
+        graded[q.id] = resp;
       }
-    });
 
-    return graded;
-  };
+      return graded;
+    },
+    [test.questions, markingScheme]
+  );
 
-  // Trigger submission
-  const executeSubmission = (currentResponses: Record<string, QuestionResponse>) => {
+  const executeSubmission = useCallback(() => {
     if (hasSubmittedRef.current) return;
     hasSubmittedRef.current = true;
 
-    if (timerRef.current) clearInterval(timerRef.current);
+    const now = Date.now();
+    commitActiveQuestionElapsed(now, false);
 
-    // Auto-commit active question answer on submission or timeout if an answer exists
-    const autoCommittedResponses = { ...currentResponses };
+    // Auto-commit active question if user selected an option right before hitting submit
     const activeQId = currentQuestionIdRef.current;
-    if (activeQId && autoCommittedResponses[activeQId]) {
-      const activeResp = { ...autoCommittedResponses[activeQId] };
-      if (activeResp.answer && activeResp.answer.trim() !== '') {
+    const finalized: Record<string, QuestionResponse> = { ...responsesRef.current };
+    if (activeQId && finalized[activeQId]) {
+      const activeResp = { ...finalized[activeQId] };
+      if (activeResp.answer.trim() !== '' && !activeResp.isAnswered) {
         activeResp.isAnswered = true;
-        activeResp.state = activeResp.isMarkedForReview 
-          ? 'ANSWERED_AND_MARKED_FOR_REVIEW' 
-          : 'ANSWERED';
-        autoCommittedResponses[activeQId] = activeResp;
+        activeResp.state = activeResp.isMarkedForReview ? 'ANSWERED_AND_MARKED_FOR_REVIEW' : 'ANSWERED';
+        finalized[activeQId] = activeResp;
+        pushTelemetry({ type: 'answer_save', questionId: activeQId, subject: activeSubjectRef.current, value: activeResp.answer }, now);
       }
     }
 
-    // Grade objective responses
-    const gradedResponses = gradeAttempt(autoCommittedResponses);
+    pushTelemetry({ type: 'question_leave', questionId: activeQId, subject: activeSubjectRef.current }, now);
+    pushTelemetry({ type: 'exam_submit' }, now);
+
+    const gradedResponses = gradeAttempt(finalized);
 
     const finalAttempt: Attempt = {
       id: attemptIdRef.current,
@@ -693,148 +761,155 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
       testName: test.name,
       candidateName,
       startTime: startTimeRef.current,
-      endTime: Date.now(),
+      endTime: now,
       timeLeftSeconds: timeLeftRef.current,
       examEndTimestamp,
       responses: gradedResponses,
       markingScheme,
+      examConfig,
+      telemetryEvents: telemetryRef.current,
+      lastActiveQuestionId: activeQId,
       isSubmitted: true,
       tabSwitchCount: tabSwitchCountRef.current,
       deviceId: getDeviceId(),
-      lastHeartbeatAt: Date.now()
+      lastHeartbeatAt: now,
     };
 
-    // Save final state to DB and callback
     saveAttempt(finalAttempt)
       .then(() => {
-        // Exit fullscreen
-        try {
-          if (document.fullscreenElement) {
-            document.exitFullscreen().catch(() => {});
-          }
-        } catch (e) {}
+        if (document.fullscreenElement) {
+          document.exitFullscreen().catch(() => {});
+        }
         onExamSubmitted(finalAttempt);
       })
-      .catch(err => {
-        console.error("Submission save failed", err);
+      .catch((err) => {
+        console.error('Final attempt save failed:', err);
         onExamSubmitted(finalAttempt);
       });
+  }, [commitActiveQuestionElapsed, pushTelemetry, gradeAttempt, test.id, test.name, candidateName, examEndTimestamp, markingScheme, examConfig, onExamSubmitted]);
+
+  const activeQuestionMarks = useMemo(() => {
+    if (!currentQuestion) return { pos: markingScheme.mcqPositive, neg: Math.abs(markingScheme.mcqNegative) };
+    return {
+      pos: getQuestionMaxMarks(currentQuestion, markingScheme),
+      neg: getQuestionPenaltyMagnitude(currentQuestion, markingScheme),
+    };
+  }, [currentQuestion, markingScheme]);
+
+  const textSizeClass =
+    textSize === 'sm' ? 'text-sm' : textSize === 'lg' ? 'text-lg' : 'text-base';
+
+  const enterFullscreen = () => {
+    if (document.documentElement.requestFullscreen && !document.fullscreenElement) {
+      document.documentElement.requestFullscreen().catch(() => {});
+    }
   };
 
-  const handleConfirmSubmit = () => {
-    setIsSubmitModalOpen(false);
-    executeSubmission(responsesRef.current);
-  };
-
-  const triggerAutoSubmit = () => {
-    executeSubmission(responsesRef.current);
-  };
-
-  const resumeMultiTabSession = () => {
-    localStorage.setItem('jee_active_attempt_id', attemptIdRef.current);
-    setMultiTabConflict(false);
-  };
-
-  // PRE-TEST Screen Layout
+  // PRE-TEST INSTRUCTIONS SCREEN
   if (!isStarted) {
     return (
-      <div className="max-w-4xl mx-auto bg-white border border-gray-200 rounded-xl shadow-sm overflow-hidden animate-fade-in" id="pretest-panel">
-        <div className="p-4 sm:p-6 bg-slate-50 border-b border-gray-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 bg-blue-50 text-blue-600 rounded-lg">
-              <Tv className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-base sm:text-lg font-extrabold text-gray-800">JEE Computer-Based Test (CBT)</h2>
-              <p className="text-xs text-gray-500">Candidate: <span className="font-bold text-gray-700">{candidateName}</span> • Test: <span className="font-bold text-gray-700">{test.name}</span></p>
-            </div>
+      <div className="max-w-4xl mx-auto bg-white border border-slate-200 rounded-xl shadow-lg overflow-hidden text-slate-900" id="pretest-panel">
+        <div className="px-6 py-4 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-bold tracking-tight">{examConfig.examLabel} — Computer-Based Test</h2>
+            <p className="text-xs text-slate-300 mt-0.5">
+              Candidate: <span className="font-semibold text-white">{candidateName}</span> · Paper: <span className="font-semibold text-white">{test.name}</span>
+            </p>
           </div>
-          <button onClick={onExit} className="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-600 text-xs font-semibold rounded-lg transition self-start sm:self-center">
-            Exit Portal
+          <button
+            type="button"
+            onClick={onExit}
+            className="px-3.5 py-1.5 bg-white/10 hover:bg-white/20 text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer"
+          >
+            Back to Portal
           </button>
         </div>
 
-        <div className="p-4 sm:p-8 space-y-6">
-          <div className="space-y-4">
-            <h3 className="text-sm sm:text-base font-bold text-gray-900 border-b border-gray-100 pb-2">General Instructions</h3>
-            
-            <div className="text-xs text-gray-600 space-y-3 leading-relaxed overflow-y-auto max-h-80 pr-2 sm:pr-4">
-              <p className="font-semibold text-gray-800">Please read the following instructions carefully before starting the exam:</p>
-              
-              <ol className="list-decimal pl-5 space-y-2.5">
-                <li>
-                  <span className="font-semibold text-gray-800">Duration:</span> The total duration of this practice test is <span className="font-semibold text-gray-800">3 hours (180 minutes)</span>. The server timer is started at launch.
-                </li>
-                <li>
-                  The countdown timer in the top-right corner of the screen will display the remaining time available to you. When the timer reaches zero, the test will <span className="font-semibold text-blue-600">auto-submit automatically</span>. Any answered questions will be saved.
-                </li>
-                <li>
-                  The Question Palette displayed on the right side of screen will show the status of each question using one of the following symbols:
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2 pl-2 sm:pl-4">
-                    <div className="flex items-center gap-2"><span className="w-5 h-5 bg-gray-200 text-gray-700 text-[10px] font-bold rounded flex items-center justify-center">1</span> <span>Not Visited (Grey)</span></div>
-                    <div className="flex items-center gap-2"><span className="w-5 h-5 bg-red-500 text-white text-[10px] font-bold rounded flex items-center justify-center">2</span> <span>Not Answered (Red)</span></div>
-                    <div className="flex items-center gap-2"><span className="w-5 h-5 bg-green-500 text-white text-[10px] font-bold rounded flex items-center justify-center">3</span> <span>Answered (Green)</span></div>
-                    <div className="flex items-center gap-2"><span className="w-5 h-5 bg-purple-500 text-white text-[10px] font-bold rounded flex items-center justify-center">4</span> <span>Marked for Review (Purple)</span></div>
-                    <div className="flex items-center gap-2">
-                      <div className="relative w-5 h-5 bg-purple-500 text-white text-[10px] font-bold rounded flex items-center justify-center">
-                        5
-                        <span className="absolute bottom-0 right-0 w-2 h-2 bg-green-500 rounded-full border border-white" />
-                      </div>
-                      <span>Answered & Marked for Review (Dot)</span>
-                    </div>
-                  </div>
-                </li>
-                <li>
-                  <span className="font-semibold text-gray-800">Navigating to a Question:</span> Click on the question number in the Question Palette on the right to go to that question directly.
-                </li>
-                <li>
-                  <span className="font-semibold text-gray-800">Answering a Question:</span>
-                  <ul className="list-disc pl-5 mt-1 space-y-1">
-                    <li>For MCQ: Click the option radio button.</li>
-                    <li>For Numerical: Enter the numeric value using your keyboard (only numbers, decimal points, and signs are accepted).</li>
-                    <li>For Subjective: Enter the detailed textual answer.</li>
-                  </ul>
-                </li>
-                <li>
-                  To save your answer, you <span className="font-semibold text-gray-800">MUST click "Save & Next"</span>. Clicking "Mark for Review & Next" will save the state for evaluation review, but does not commit an objective answer unless a choice was recorded.
-                </li>
-                <li>
-                  <span className="font-semibold text-yellow-600">Compliance & Security:</span> This CBT simulator includes active fullscreen detection and tab-switch monitoring to emulate actual testing standards. Switching tabs or leaving the screen records compliance exceptions.
-                </li>
-              </ol>
+        <div className="p-6 space-y-5">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-slate-50 border border-slate-200 rounded-lg p-4 text-xs">
+            <div>
+              <span className="text-slate-500 block">Duration</span>
+              <span className="font-mono font-bold text-slate-900 text-sm tabular-nums">{examConfig.durationMinutes} min</span>
+            </div>
+            <div>
+              <span className="text-slate-500 block">Questions</span>
+              <span className="font-mono font-bold text-slate-900 text-sm tabular-nums">{test.questions.length} Qs</span>
+            </div>
+            <div>
+              <span className="text-slate-500 block">MCQ Marking</span>
+              <span className="font-mono font-bold text-slate-900 text-sm tabular-nums">
+                +{markingScheme.mcqPositive} / {markingScheme.mcqNegative}
+              </span>
+            </div>
+            <div>
+              <span className="text-slate-500 block">Numerical Marking</span>
+              <span className="font-mono font-bold text-slate-900 text-sm tabular-nums">
+                +{markingScheme.numericalPositive} / {markingScheme.numericalNoNegative ? 0 : markingScheme.numericalNegative}
+              </span>
             </div>
           </div>
 
-          {/* Declaration Checkbox */}
-          <div className="bg-blue-50/55 border border-blue-100 rounded-lg p-3 sm:p-4 flex items-start gap-3">
+          <div className="space-y-3 text-xs text-slate-700 leading-relaxed max-h-72 overflow-y-auto pr-2">
+            <h3 className="text-sm font-bold text-slate-900">General Examination Instructions</h3>
+            <ol className="list-decimal pl-5 space-y-2">
+              <li>
+                Total duration is <strong>{examConfig.durationMinutes} minutes</strong>. The exam auto-submits when the countdown reaches <span className="font-mono">00:00:00</span>.
+              </li>
+              {examConfig.sectionalRulesNote && (
+                <li>
+                  <strong>Exam Rules:</strong> {examConfig.sectionalRulesNote}
+                </li>
+              )}
+              <li>
+                <strong>Question Palette Status:</strong>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 mt-2">
+                  <div className="flex items-center gap-2"><JeeShapeIcon type="NOT_VISITED" text="1" size="w-6 h-6" /><span>Not Visited</span></div>
+                  <div className="flex items-center gap-2"><JeeShapeIcon type="NOT_ANSWERED" text="2" size="w-6 h-6" /><span>Not Answered</span></div>
+                  <div className="flex items-center gap-2"><JeeShapeIcon type="ANSWERED" text="3" size="w-6 h-6" /><span>Answered</span></div>
+                  <div className="flex items-center gap-2"><JeeShapeIcon type="MARKED_FOR_REVIEW" text="4" size="w-6 h-6" /><span>Marked for Review</span></div>
+                  <div className="flex items-center gap-2 sm:col-span-2"><JeeShapeIcon type="ANSWERED_AND_MARKED_FOR_REVIEW" text="5" size="w-6 h-6" /><span>Answered & Marked (Evaluated)</span></div>
+                </div>
+              </li>
+              <li>
+                Click <strong>Save & Next</strong> to commit your response. Active time per question across revisits and subject movement are recorded locally in IndexedDB and survive page reloads.
+              </li>
+              <li>
+                Switching tabs pauses per-question active solving timers and logs a compliance event for your post-test analysis.
+              </li>
+            </ol>
+          </div>
+
+          <label htmlFor="declaration-checkbox" className="flex items-start gap-3 p-4 rounded-lg bg-blue-50 border border-blue-200 cursor-pointer select-none">
             <input
+              id="declaration-checkbox"
               type="checkbox"
-              id="declaration"
               checked={readInstructions}
               onChange={(e) => setReadInstructions(e.target.checked)}
-              className="mt-1 w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500 cursor-pointer"
+              className="mt-0.5 w-4 h-4 rounded text-blue-600 border-slate-300 cursor-pointer"
             />
-            <label htmlFor="declaration" className="text-xs text-gray-700 leading-relaxed cursor-pointer select-none">
-              <span className="font-bold text-gray-900">Declaration:</span> I have read and understood all the general instructions. I agree that in case of any tab-switching, my activity log will reflect compliance statistics. I am ready to begin the test.
-            </label>
-          </div>
+            <span className="text-xs text-slate-800 leading-relaxed">
+              I have read and understood the examination rules and marking scheme. I am ready to start the timed {examConfig.examLabel} CBT session.
+            </span>
+          </label>
         </div>
 
-        <div className="p-4 sm:p-5 bg-slate-50 border-t border-gray-200 flex flex-col-reverse sm:flex-row justify-end gap-3">
+        <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex justify-end gap-3">
           <button
+            type="button"
             onClick={onExit}
-            className="w-full sm:w-auto px-5 py-2.5 text-xs font-bold text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition text-center"
+            className="px-4 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
           >
             Cancel
           </button>
           <button
+            type="button"
             disabled={!readInstructions}
             onClick={handleStartExam}
-            className={`w-full sm:w-auto px-8 py-2.5 text-xs font-black rounded-lg shadow-sm transition text-center ${
+            className={`px-6 py-2 text-xs font-bold rounded-lg transition-colors ${
               readInstructions
-                ? 'bg-blue-600 hover:bg-blue-700 text-white cursor-pointer hover:shadow-md'
-                : 'bg-gray-200 text-gray-400 cursor-not-allowed'
-              }`}
+                ? 'bg-[#1e3a8a] hover:bg-[#172554] text-white cursor-pointer'
+                : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+            }`}
           >
             I am Ready to Begin
           </button>
@@ -843,381 +918,342 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
     );
   }
 
-  // MULTI-TAB BLOCKER SCREEN
+  // MULTI-TAB CONFLICT BLOCKER
   if (multiTabConflict) {
     return (
-      <div className="max-w-md mx-auto bg-white border border-red-200 rounded-xl shadow-lg p-8 text-center space-y-6 my-12 animate-fade-in">
-        <div className="p-4 bg-red-50 text-red-600 rounded-full inline-block">
-          <ShieldAlert className="w-10 h-10" />
+      <div className="max-w-md mx-auto bg-white border border-red-200 rounded-xl shadow-lg p-8 text-center space-y-5 my-12 text-slate-900">
+        <div className="p-3 bg-red-50 text-red-600 rounded-full inline-block">
+          <ShieldAlert className="w-8 h-8" />
         </div>
         <div className="space-y-2">
-          <h2 className="text-xl font-extrabold text-gray-900">Active Session Blocker</h2>
-          <p className="text-sm text-gray-500 leading-relaxed">
-            This exam attempt is currently open in another browser tab. To prevent database synchronization conflict and multi-tab corruption, this window has been suspended.
+          <h2 className="text-lg font-bold">Session Active in Another Tab</h2>
+          <p className="text-xs text-slate-600 leading-relaxed">
+            This exam attempt is open in another window. Resume here to take exclusive control without overwriting telemetry.
           </p>
         </div>
-        <div className="flex gap-3 justify-center pt-2">
+        <div className="flex gap-3 justify-center">
           <button
-            onClick={resumeMultiTabSession}
-            className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm rounded-lg shadow transition"
+            type="button"
+            onClick={() => {
+              localStorage.setItem('jee_active_attempt_id', attemptIdRef.current);
+              setMultiTabConflict(false);
+            }}
+            className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs rounded-lg cursor-pointer"
           >
-            Resume Session Here
+            Resume Here
           </button>
           <button
+            type="button"
             onClick={onExit}
-            className="px-5 py-2.5 border border-gray-300 text-gray-700 hover:bg-gray-50 text-sm font-semibold rounded-lg transition"
+            className="px-4 py-2 border border-slate-300 text-slate-700 hover:bg-slate-50 font-semibold text-xs rounded-lg cursor-pointer"
           >
-            Exit Exam
+            Exit
           </button>
         </div>
       </div>
     );
-  }  // ACTIVE CBT EXAM SCREEN
-  const currentSubjectIndex = (questionsBySubject[activeSubject] || []).findIndex(q => q.id === currentQuestionId) + 1;
-  
-  const activeQuestionMarks = currentQuestion ? (
-    currentQuestion.answerType === 'mcq' ? { pos: markingScheme.mcqPositive, neg: Math.abs(markingScheme.mcqNegative) } :
-    currentQuestion.answerType === 'numerical' ? { pos: markingScheme.numericalPositive, neg: markingScheme.numericalNoNegative ? 0 : Math.abs(markingScheme.numericalNegative) } :
-    { pos: markingScheme.subjectivePositive, neg: Math.abs(markingScheme.subjectiveNegative) }
-  ) : { pos: 4, neg: 1 };
+  }
 
-  const getTextSizeClass = () => {
-    switch (textSize) {
-      case 'sm': return 'text-xs md:text-sm';
-      case 'lg': return 'text-base md:text-lg';
-      default: return 'text-sm md:text-base';
-    }
-  };
-
-  const handleIncreaseTextSize = () => {
-    if (textSize === 'sm') setTextSize('base');
-    else if (textSize === 'base') setTextSize('lg');
-  };
-
-  const handleDecreaseTextSize = () => {
-    if (textSize === 'lg') setTextSize('base');
-    else if (textSize === 'base') setTextSize('sm');
-  };
-
-  const goToPreviousQuestion = () => {
-    const currentIndex = test.questions.findIndex(q => q.id === currentQuestionId);
-    if (currentIndex > 0) {
-      const prevQId = test.questions[currentIndex - 1].id;
-      handleVisitQuestion(prevQId);
-    }
-  };
-
-  const handleTouchStart = (e: React.TouchEvent) => {
-    touchStartRef.current = e.targetTouches[0].clientX;
-  };
-
-  const handleTouchMove = (e: React.TouchEvent) => {
-    touchEndRef.current = e.targetTouches[0].clientX;
-  };
-
-  const handleTouchEnd = () => {
-    if (touchStartRef.current === null || touchEndRef.current === null) return;
-    const diff = touchStartRef.current - touchEndRef.current;
-    const minSwipeDistance = 50; // pixels
-
-    if (diff > minSwipeDistance) {
-      // Swiped left -> Next Question
-      goToNextQuestion();
-    } else if (diff < -minSwipeDistance) {
-      // Swiped right -> Previous Question
-      goToPreviousQuestion();
-    }
-
-    touchStartRef.current = null;
-    touchEndRef.current = null;
-  };
-
-  const activeSubjectQuestions = questionsBySubject[activeSubject] || [];
-
-  const sectionTypes = Array.from(new Set(activeSubjectQuestions.map(q => q.answerType))) as string[];
-
-  const getSectionLabel = (type: string) => {
-    if (type === 'mcq') return 'MCQ Single';
-    if (type === 'numerical') return 'Numeric Response';
-    return 'Subjective';
-  };
-
-  const handleSectionTabClick = (type: string) => {
-    const targetQ = activeSubjectQuestions.find(q => q.answerType === type);
-    if (targetQ) {
-      handleVisitQuestion(targetQ.id);
-    }
-  };
-
+  // ACTIVE CBT EXAM WORKSPACE
   return (
-    <div className="w-full flex flex-col bg-white border border-gray-300 rounded-lg shadow-xl overflow-hidden select-none min-h-[500px] lg:min-h-[680px]" id="cbt-engine-root">
-      
-      {/* 3.2 PERSISTENT HEADER BAR (JEE Standard) */}
-      <div className="bg-[#1e293b] text-white px-3 md:px-5 py-2.5 md:py-3 flex flex-wrap items-center justify-between border-b border-slate-700 gap-2">
-        <div className="flex items-center gap-2 md:gap-3">
-          <span className="text-yellow-400 font-black text-xs md:text-sm tracking-wide uppercase">IIT JEE Mains CBT Portal</span>
-          <span className="hidden md:inline text-[10px] text-slate-400 border-l border-slate-700 pl-3">Standard Emulator v2.5</span>
+    <div
+      className="w-full h-[calc(100vh-2rem)] min-h-[640px] flex flex-col bg-white border border-slate-300 rounded-lg shadow-xl overflow-hidden text-slate-900 select-none"
+      id="cbt-engine-root"
+    >
+      {/* Top NTA Exam Header */}
+      <div className="bg-[#1e293b] text-white px-4 py-2.5 flex items-center justify-between gap-3 shrink-0">
+        <div className="flex items-center gap-3 min-w-0">
+          <span className="text-amber-400 font-bold text-sm tracking-tight whitespace-nowrap">
+            {examConfig.examLabel} CBT
+          </span>
+          <span className="hidden md:inline text-xs text-slate-300 truncate border-l border-slate-700 pl-3">
+            {test.name}
+          </span>
         </div>
 
-        {/* Global Action Keys & Modals Trigger */}
-        <div className="flex items-center gap-1.5 md:gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           <button
+            type="button"
             onClick={() => setIsQuestionPaperModalOpen(true)}
-            className="bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 md:px-3 py-1.5 rounded-md text-[10px] md:text-xs font-extrabold flex items-center gap-1 md:gap-1.5 transition cursor-pointer shadow-sm"
+            className="px-3 py-1.5 bg-slate-700 hover:bg-slate-600 text-white rounded-md text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
           >
-            <FileText className="w-3 h-3 md:w-3.5 md:h-3.5" />
-            Paper
+            <FileText className="w-3.5 h-3.5" />
+            Question Paper
           </button>
-          
           <button
+            type="button"
             onClick={() => setIsInstructionsModalOpen(true)}
-            className="bg-blue-600 hover:bg-blue-700 text-white px-2.5 md:px-3 py-1.5 rounded-md text-[10px] md:text-xs font-extrabold flex items-center gap-1 md:gap-1.5 transition cursor-pointer shadow-sm"
+            className="px-3 py-1.5 bg-slate-700 hover:bg-slate-600 text-white rounded-md text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
           >
-            <HelpCircle className="w-3 h-3 md:w-3.5 md:h-3.5" />
+            <HelpCircle className="w-3.5 h-3.5" />
             Instructions
           </button>
-
           {!isFullscreen && (
             <button
+              type="button"
               onClick={enterFullscreen}
-              className="p-1.5 bg-slate-800 hover:bg-slate-700 rounded-md text-slate-300 hover:text-white transition ml-1"
-              title="Enter Fullscreen Mode"
+              aria-label="Enter fullscreen mode"
+              className="p-1.5 bg-slate-800 hover:bg-slate-700 rounded-md text-slate-300 hover:text-white transition-colors cursor-pointer"
             >
               <Maximize2 className="w-3.5 h-3.5" />
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => {
+              flushToStorage(true);
+              setIsExitModalOpen(true);
+            }}
+            className="px-3 py-1.5 bg-white/10 hover:bg-white/20 text-slate-200 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+          >
+            Pause & Exit
+          </button>
         </div>
       </div>
 
-      {/* THREE-COLUMN LAYOUT CONTEXT */}
-      <div className="flex-1 flex flex-row relative min-h-[500px] lg:min-h-[520px]">
-        
-        {/* LEFT COLUMN: PRIMARY WORKSPACE & ACTION PANEL */}
+      {/* Main Split Workspace */}
+      <div className="flex-1 flex min-h-0 relative">
+        {/* Left: Question Area */}
         <div className="flex-1 flex flex-col min-w-0 bg-white relative">
-          
-          {/* SUBJECT TABS BAR */}
-          <div className="bg-slate-100 border-b border-gray-300 flex flex-col sm:flex-row sm:items-center justify-between px-2 py-1 sm:py-0 gap-2">
-            <div className="flex overflow-x-auto flex-nowrap whitespace-nowrap scrollbar-thin scrollbar-thumb-gray-300">
-              {subjects.map(sub => (
+          {/* Subject Tabs + Isolated Timer */}
+          <div className="bg-slate-100 border-b border-slate-300 flex items-center justify-between gap-2 px-2 shrink-0">
+            <div className="flex overflow-x-auto flex-nowrap" role="tablist" aria-label="Exam subjects">
+              {subjects.map((sub) => {
+                const isActive = activeSubject === sub;
+                return (
+                  <button
+                    key={sub}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    onClick={() => {
+                      const subQ = questionsBySubject[sub];
+                      if (subQ && subQ.length > 0) handleVisitQuestion(subQ[0].id);
+                    }}
+                    className={`px-4 py-3 text-xs font-bold border-r border-slate-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      isActive
+                        ? 'bg-white text-[#1e3a8a] border-b-2 border-b-[#1e3a8a]'
+                        : 'text-slate-700 hover:bg-slate-200'
+                    }`}
+                  >
+                    {sub}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center gap-2 py-1 pr-1 shrink-0">
+              {hasBonusQuestions && !bonusUnlocked && (
                 <button
-                  key={sub}
+                  type="button"
+                  disabled={!allMainAttempted}
                   onClick={() => {
-                    setActiveSubject(sub);
-                    const subQ = questionsBySubject[sub];
-                    if (subQ && subQ.length > 0) {
-                      handleVisitQuestion(subQ[0].id);
-                    }
+                    setBonusUnlocked(true);
+                    pushTelemetry({ type: 'bonus_unlocked' });
                   }}
-                  className={`px-4 md:px-5 py-3 md:py-3.5 min-h-[44px] md:min-h-0 text-[11px] md:text-xs font-black uppercase tracking-wider border-r border-gray-300 transition flex items-center gap-1.5 cursor-pointer flex-shrink-0 ${
-                    activeSubject === sub
-                      ? 'bg-white text-blue-700 border-b-2 border-b-blue-600 font-extrabold'
-                      : 'text-gray-700 hover:bg-slate-200 hover:text-gray-900'
+                  title={
+                    allMainAttempted
+                      ? 'Unlock Bonus Section'
+                      : 'Attempt all main questions to unlock Bonus Section'
+                  }
+                  className={`px-2.5 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap ${
+                    allMainAttempted
+                      ? 'bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer'
+                      : 'bg-slate-200 text-slate-500 cursor-not-allowed'
                   }`}
                 >
-                  {sub}
-                  {activeSubject === sub && <Info className="w-3.5 h-3.5 text-blue-500" />}
+                  {allMainAttempted ? <Unlock className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
+                  Bonus ({test.questions.length - mainQuestions.length})
                 </button>
-              ))}
-            </div>
-
-            {/* Live Timer Counter */}
-            <div className="px-3 py-1.5 bg-white border border-gray-200 rounded shadow-xs text-xs font-mono text-red-600 font-bold flex items-center gap-1.5 self-end sm:self-center mr-1">
-              <Clock className="w-3.5 h-3.5 animate-pulse" />
-              <span>Time Left: {formatTime(timeLeft)}</span>
+              )}
+              <ExamTimer
+                examEndTimestamp={examEndTimestamp}
+                onTimeUp={executeSubmission}
+                onTickSyncRef={timeLeftRef}
+              />
             </div>
           </div>
 
-          {/* ACTIVE SECTION NAVIGATOR */}
-          <div className="px-3 md:px-4 py-2 bg-white border-b border-gray-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div className="flex gap-1.5 overflow-x-auto flex-nowrap py-0.5">
-              {sectionTypes.map(type => (
-                <button
-                  key={type}
-                  onClick={() => handleSectionTabClick(type)}
-                  className={`px-4 py-2.5 sm:py-1.5 min-h-[44px] sm:min-h-0 rounded-lg border text-[10px] md:text-xs font-extrabold transition cursor-pointer whitespace-nowrap flex items-center justify-center ${
-                    currentQuestion?.answerType === type
-                      ? 'bg-blue-50 text-blue-700 border-blue-500 shadow-xs'
-                      : 'border-gray-300 text-gray-700 hover:bg-slate-50'
-                  }`}
-                >
-                  {getSectionLabel(type)}
-                </button>
-              ))}
+          {/* Section Sub-bar & Question Info */}
+          <div className="px-5 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 shrink-0">
+            <div className="flex items-center gap-3 flex-wrap">
+              <span className="font-bold text-sm text-slate-900 tabular-nums">
+                Question {currentSubjectIndex}
+              </span>
+              <span className="text-slate-300">|</span>
+              <div className="flex items-center gap-1.5">
+                {sectionTypes.map((t) => {
+                  const active = currentQuestion?.answerType === t;
+                  return (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => {
+                        const target = activeSubjectQuestions.find((q) => q.answerType === t);
+                        if (target) handleVisitQuestion(target.id);
+                      }}
+                      className={`px-2.5 py-1 rounded text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                        active
+                          ? 'bg-blue-50 text-blue-700 border-blue-400'
+                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {t === 'mcq' ? 'Section A · MCQ' : t === 'numerical' ? 'Section B · Numerical' : 'Subjective'}
+                    </button>
+                  );
+                })}
+              </div>
+              {tabSwitchCount > 0 && (
+                <span className="text-xs text-amber-700 font-semibold flex items-center gap-1">
+                  <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
+                  Tab switches: {tabSwitchCount}
+                </span>
+              )}
             </div>
 
-            {tabSwitchCount > 0 && (
-              <span className="px-2 py-1 bg-amber-50 border border-amber-200 rounded-lg text-[10px] text-amber-800 font-bold flex items-center gap-1 animate-pulse self-start sm:self-center">
-                <AlertTriangle className="w-3 h-3 text-amber-500 flex-shrink-0" />
-                Compliance Warning: {tabSwitchCount} tab shifts
-              </span>
-            )}
-          </div>
-
-          {/* QUESTION HEADER INFORMATION */}
-          <div className="px-5 py-2.5 border-b border-gray-200 bg-slate-50 flex flex-wrap items-center justify-between gap-3 text-xs text-gray-700">
-            <div className="flex items-center gap-3">
-              <span className="font-extrabold text-sm text-gray-900">
-                Question No: {currentSubjectIndex}
-              </span>
-              <span className="h-4 w-px bg-gray-300" />
-              <span className="text-gray-500">
-                Type: <span className="font-semibold text-gray-800 uppercase">{currentQuestion?.answerType === 'mcq' ? 'Multiple Choice (Single)' : currentQuestion?.answerType === 'numerical' ? 'Numeric Value NAT' : 'Subjective Description'}</span>
-              </span>
-            </div>
-
-            {/* Text scaling & Marks panel */}
-            <div className="flex items-center gap-4">
-              {/* Text Size Scale Toggle */}
-              <div className="flex items-center gap-1 bg-white border border-gray-200 rounded-md px-1.5 py-0.5">
-                <span className="text-[10px] text-gray-400 font-bold mr-1">Text Size:</span>
+            <div className="flex items-center gap-4 text-xs">
+              <div className="flex items-center gap-1 bg-white border border-slate-200 rounded-md px-1.5 py-0.5">
                 <button
-                  onClick={handleDecreaseTextSize}
-                  className="px-1.5 py-0.5 hover:bg-slate-100 rounded text-[10px] font-black text-gray-600 transition"
-                  title="Decrease Font Size"
+                  type="button"
+                  onClick={() => setTextSize((s) => (s === 'lg' ? 'base' : 'sm'))}
+                  aria-label="Decrease text size"
+                  className="px-1.5 py-0.5 hover:bg-slate-100 rounded font-bold text-slate-700 cursor-pointer"
                 >
                   A-
                 </button>
                 <button
-                  onClick={handleIncreaseTextSize}
-                  className="px-1.5 py-0.5 hover:bg-slate-100 rounded text-[10px] font-black text-gray-600 transition"
-                  title="Increase Font Size"
+                  type="button"
+                  onClick={() => setTextSize((s) => (s === 'sm' ? 'base' : 'lg'))}
+                  aria-label="Increase text size"
+                  className="px-1.5 py-0.5 hover:bg-slate-100 rounded font-bold text-slate-700 cursor-pointer"
                 >
                   A+
                 </button>
               </div>
-
-              {/* Marks indicators */}
-              <div className="flex items-center gap-1">
-                <span className="text-[10px] text-gray-400 font-bold">Marks:</span>
-                <span className="px-2 py-0.5 bg-green-100 border border-green-200 rounded text-green-800 font-extrabold text-[11px]" title="Correct Answer">
-                  +{activeQuestionMarks.pos}
-                </span>
-                <span className="px-2 py-0.5 bg-red-100 border border-red-200 rounded text-red-800 font-extrabold text-[11px]" title="Incorrect Penalty">
-                  -{activeQuestionMarks.neg}
-                </span>
+              <div className="flex items-center gap-1.5 font-mono tabular-nums">
+                <span className="text-emerald-700 font-bold">+{activeQuestionMarks.pos}</span>
+                <span className="text-slate-300">/</span>
+                <span className="text-red-600 font-bold">−{activeQuestionMarks.neg}</span>
               </div>
             </div>
           </div>
 
-          {/* ACTIVE QUESTION PANEL BODY */}
-          <div className="flex-1 p-4 md:p-6 pb-28 lg:pb-6 overflow-y-auto space-y-6 bg-white" onTouchStart={handleTouchStart} onTouchMove={handleTouchMove} onTouchEnd={handleTouchEnd}>
-            <div className={`prose max-w-none text-black font-black leading-relaxed ${getTextSizeClass()}`} id="active-question-body-wrapper">
-              {currentQuestion ? (
-                <LatexRenderer text={currentQuestion.body} className="text-black font-bold select-text font-sans" />
-              ) : (
-                <div className="flex flex-col items-center justify-center py-20 text-gray-500 space-y-2">
-                  <FileText className="w-12 h-12 stroke-1" />
-                  <span>No active question selected in current subject</span>
+          {/* Question Body & Options */}
+          <div className="flex-1 overflow-y-auto p-6 space-y-6 bg-white">
+            {currentQuestion ? (
+              <>
+                <div className={`max-w-3xl text-slate-900 font-medium ${textSizeClass}`} id="active-question-body-wrapper">
+                  <LatexRenderer text={currentQuestion.body} className="text-slate-900 select-text font-sans" />
                 </div>
-              )}
-            </div>
 
-            {/* Candidate Option Input Area */}
-            {currentQuestion && (
-              <div className="border-t border-gray-200 pt-6">
-                
-                {/* MCQ (Single-Select Radio Options) */}
-                {currentQuestion.answerType === 'mcq' && (
-                  <div className="space-y-3">
-                    {currentQuestion.options.map((opt, oIdx) => {
-                      const isSelected = responses[currentQuestion.id]?.answer === opt.id;
-                      return (
-                        <label
-                          key={oIdx}
-                          className={`flex items-start gap-3 p-3 md:p-4 border rounded-xl cursor-pointer transition-all duration-150 select-none ${
-                            isSelected
-                              ? 'border-blue-600 bg-blue-50/70 ring-1 ring-blue-600 text-black shadow-xs'
-                              : 'border-gray-300 hover:border-gray-400 hover:bg-slate-50 bg-white text-black'
-                          }`}
-                        >
-                          <input
-                            type="radio"
-                            name={`q-${currentQuestion.id}`}
-                            value={opt.id}
-                            checked={isSelected}
-                            onChange={() => handleAnswerChange(opt.id)}
-                            className="sr-only"
-                          />
-                          
-                          {/* Custom Styled High-Contrast Radio Indicator */}
-                          <div className={`mt-0.5 w-5 h-5 rounded-full border-2 flex-shrink-0 flex items-center justify-center transition-all ${
-                            isSelected
-                              ? 'border-blue-600 bg-blue-600 text-white scale-105 shadow-sm'
-                              : 'border-gray-400 hover:border-gray-600 bg-white'
-                          }`}>
-                            {isSelected && <div className="w-2 h-2 bg-white rounded-full" />}
-                          </div>
-
-                          <div className={`flex items-start ${getTextSizeClass()} text-black`}>
-                            <span className="font-black text-black mr-2.5 text-sm md:text-base">{String.fromCharCode(65 + oIdx)}.</span>
-                            <div className="flex-1 text-black font-bold text-sm md:text-base">
-                              <LatexRenderer text={opt.text} className="text-black select-text font-sans font-bold" />
+                <div className="border-t border-slate-200 pt-5 max-w-3xl">
+                  {currentQuestion.answerType === 'mcq' && (
+                    <div className="space-y-2.5" role="radiogroup" aria-label="Answer options">
+                      {currentQuestion.options.map((opt, idx) => {
+                        const isSelected = responses[currentQuestion.id]?.answer === opt.id;
+                        return (
+                          <label
+                            key={opt.id}
+                            className={`flex items-start gap-3 p-3.5 border rounded-lg cursor-pointer transition-colors ${
+                              isSelected
+                                ? 'border-blue-600 bg-blue-50/70 ring-1 ring-blue-600'
+                                : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50 bg-white'
+                            }`}
+                          >
+                            <input
+                              type="radio"
+                              name={`q-${currentQuestion.id}`}
+                              value={opt.id}
+                              checked={isSelected}
+                              onChange={() => handleAnswerChange(opt.id)}
+                              className="sr-only"
+                            />
+                            <div
+                              className={`mt-0.5 w-5 h-5 rounded-full border-2 shrink-0 flex items-center justify-center ${
+                                isSelected ? 'border-blue-600 bg-blue-600' : 'border-slate-400 bg-white'
+                              }`}
+                            >
+                              {isSelected && <div className="w-2 h-2 bg-white rounded-full" />}
                             </div>
-                          </div>
-                        </label>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {/* Numerical Input Filter Box */}
-                {currentQuestion.answerType === 'numerical' && (
-                  <div className="max-w-md space-y-3 bg-slate-50 p-4 rounded-xl border border-gray-200">
-                    <label className="block text-xs font-extrabold text-black uppercase tracking-wide">
-                      Enter Numeric Answer:
-                    </label>
-                    <input
-                      type="text"
-                      pattern="[0-9.eE+-]*"
-                      value={responses[currentQuestion.id]?.answer || ''}
-                      onChange={(e) => handleAnswerChange(e.target.value)}
-                      className="w-full font-mono text-base px-4 py-3 border border-gray-400 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white text-black font-bold outline-none placeholder:text-gray-400 shadow-sm"
-                      placeholder="e.g. 5, -12, 3.14, or 1.5e-3"
-                    />
-                    <div className="text-[10px] text-gray-700 space-y-0.5 font-semibold">
-                      <p>• Standard decimals, integers, and scientific notation (e.g. 1.5e-3 or 2.4E5) are accepted.</p>
-                      <p>• Precision tolerance is automatically applied according to the question criteria.</p>
+                            <span className="font-bold text-slate-700 mr-1">{String.fromCharCode(65 + idx)}.</span>
+                            <div className={`flex-1 text-slate-900 ${textSizeClass}`}>
+                              <LatexRenderer text={opt.text} className="text-slate-900 select-text font-sans" />
+                            </div>
+                          </label>
+                        );
+                      })}
                     </div>
-                  </div>
-                )}
+                  )}
 
-                {/* Subjective Description Area */}
-                {currentQuestion.answerType === 'subjective' && (
-                  <div className="space-y-3">
-                    <label className="block text-xs font-extrabold text-black uppercase tracking-wide">
-                      Your Detailed Solution Explanation:
-                    </label>
-                    <textarea
-                      value={responses[currentQuestion.id]?.answer || ''}
-                      onChange={(e) => handleAnswerChange(e.target.value)}
-                      className="w-full text-sm p-4 border border-gray-400 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white text-black font-semibold outline-none h-40 resize-none shadow-sm placeholder:text-gray-400"
-                      placeholder="Type your complete solution formulas or descriptions. This will be compared side-by-side with the model answer during post-exam review."
-                    />
-                  </div>
-                )}
+                  {currentQuestion.answerType === 'numerical' && (
+                    <div className="max-w-md space-y-2.5 bg-slate-50 p-4 rounded-lg border border-slate-200">
+                      <label htmlFor="numerical-answer-input" className="block text-xs font-bold text-slate-800">
+                        Enter Numerical Value
+                      </label>
+                      <input
+                        id="numerical-answer-input"
+                        type="text"
+                        inputMode="decimal"
+                        value={responses[currentQuestion.id]?.answer || ''}
+                        onChange={(e) => handleAnswerChange(e.target.value)}
+                        placeholder="e.g. 9, -12, 3.14, or 1.5e-3"
+                        className="w-full font-mono text-base px-4 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white text-slate-900 font-bold outline-none"
+                      />
+                      <p className="text-xs text-slate-500">
+                        Accepts integers, decimals, negative signs, and scientific notation (e.g. 1.5e-3).
+                      </p>
+                    </div>
+                  )}
 
-              </div>
+                  {currentQuestion.answerType === 'subjective' && (
+                    <div className="space-y-2">
+                      <label htmlFor="subjective-answer-input" className="block text-xs font-bold text-slate-800">
+                        Written Solution
+                      </label>
+                      <textarea
+                        id="subjective-answer-input"
+                        value={responses[currentQuestion.id]?.answer || ''}
+                        onChange={(e) => handleAnswerChange(e.target.value)}
+                        placeholder="Write your derivation or final solution..."
+                        className="w-full text-sm p-4 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 bg-white text-slate-900 outline-none h-40 resize-y"
+                      />
+                    </div>
+                  )}
+                </div>
+              </>
+            ) : (
+              <div className="py-16 text-center text-slate-500 text-sm">No question available in this section.</div>
             )}
           </div>
 
-          {/* ACTION BUTTON BAR (JEE Exact) */}
-          <div className="fixed bottom-0 left-0 right-0 z-30 bg-slate-50 border-t border-gray-200 px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 shadow-lg lg:relative lg:shadow-none lg:border-t lg:p-3.5 lg:z-auto">
-            <div className="grid grid-cols-3 sm:flex gap-2 w-full sm:w-auto">
+          {/* Bottom Action Bar */}
+          <div className="bg-slate-50 border-t border-slate-200 px-5 py-3 flex flex-wrap items-center justify-between gap-3 shrink-0">
+            <div className="flex items-center gap-2 flex-wrap">
               <button
+                type="button"
                 onClick={handleMarkForReviewAndNext}
-                className="px-2 md:px-4 py-3 border border-purple-300 text-purple-800 bg-purple-50 hover:bg-purple-100 text-[11px] md:text-xs font-extrabold rounded-lg shadow-xs transition duration-150 cursor-pointer text-center flex items-center justify-center min-h-[44px]"
+                className="px-4 py-2 border border-purple-300 text-purple-800 bg-purple-50 hover:bg-purple-100 text-xs font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap"
               >
-                Mark Review
+                Mark for Review & Next
               </button>
               <button
+                type="button"
                 onClick={handleClearResponse}
-                className="px-2 md:px-4 py-3 border border-gray-300 text-gray-800 bg-white hover:bg-gray-100 text-[11px] md:text-xs font-extrabold rounded-lg shadow-xs transition duration-150 cursor-pointer text-center flex items-center justify-center min-h-[44px]"
+                className="px-4 py-2 border border-slate-300 text-slate-700 bg-white hover:bg-slate-100 text-xs font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap"
               >
                 Clear Response
               </button>
               <button
-                onClick={() => setIsSidebarOpen(true)}
-                className="flex lg:hidden px-2 py-3 border border-blue-300 text-blue-800 bg-blue-50 hover:bg-blue-100 text-[11px] md:text-xs font-extrabold rounded-lg shadow-xs transition duration-150 cursor-pointer items-center justify-center gap-1 min-h-[44px]"
+                type="button"
+                onClick={goToPreviousQuestion}
+                className="px-3.5 py-2 border border-slate-300 text-slate-700 bg-white hover:bg-slate-100 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+              >
+                Previous
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsSidebarOpen((o) => !o)}
+                className="lg:hidden px-3 py-2 border border-blue-300 text-blue-800 bg-blue-50 text-xs font-bold rounded-lg flex items-center gap-1 cursor-pointer"
               >
                 <Grid className="w-3.5 h-3.5" />
                 Palette
@@ -1225,228 +1261,157 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
             </div>
 
             <button
+              type="button"
               onClick={handleSaveAndNext}
-              className="w-full sm:w-auto px-6 py-3 bg-[#1e3a8a] hover:bg-[#172554] text-white text-xs font-black rounded-lg shadow hover:shadow-md transition duration-150 flex items-center justify-center gap-1.5 cursor-pointer min-h-[44px]"
+              className="px-6 py-2.5 bg-[#1e3a8a] hover:bg-[#172554] text-white text-xs font-bold rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               Save & Next
               <ChevronRight className="w-4 h-4" />
             </button>
           </div>
 
-          {/* TOGGLE DIVIDER GRIP HANDLE */}
+          {/* Desktop Sidebar Collapse Toggle */}
           <button
-            onClick={() => setIsSidebarOpen(!isSidebarOpen)}
-            className={`hidden lg:flex absolute top-1/2 -translate-y-1/2 z-40 w-5 h-14 bg-slate-800 text-white rounded-l items-center justify-center cursor-pointer hover:bg-slate-700 border-l border-y border-slate-600 transition-all duration-200 ${
-              isSidebarOpen ? 'right-[288px] lg:right-0' : 'right-0'
-            }`}
-            title={isSidebarOpen ? "Collapse Navigation Sidebar" : "Expand Navigation Sidebar"}
+            type="button"
+            onClick={() => setIsSidebarOpen((o) => !o)}
+            aria-label={isSidebarOpen ? 'Collapse question palette' : 'Expand question palette'}
+            className="hidden lg:flex absolute top-1/2 right-0 -translate-y-1/2 z-20 w-5 h-12 bg-slate-800 hover:bg-slate-700 text-white rounded-l items-center justify-center cursor-pointer"
           >
-            {isSidebarOpen ? (
-              <ChevronRight className="w-3.5 h-3.5" />
-            ) : (
-              <ChevronLeft className="w-3.5 h-3.5" />
-            )}
+            {isSidebarOpen ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronLeft className="w-3.5 h-3.5" />}
           </button>
         </div>
 
-        {/* MOBILE SIDEBAR BACKDROP */}
+        {/* Right: NTA Question Palette */}
         {isSidebarOpen && (
-          <div 
-            onClick={() => setIsSidebarOpen(false)}
-            className="block lg:hidden absolute inset-0 bg-black/50 z-35 transition-opacity duration-200 cursor-pointer"
-          />
-        )}
-
-        {/* RIGHT COLUMN: COLLAPSIBLE PALETTE PANEL / MOBILE BOTTOM SHEET */}
-        <div className={`fixed bottom-0 left-0 right-0 h-[65vh] bg-[#e1e9f2] border-t border-gray-300 rounded-t-2xl p-4 space-y-4 z-40 shadow-2xl transition-transform duration-300 ease-in-out overflow-y-auto lg:relative lg:bottom-auto lg:left-auto lg:right-auto lg:h-auto lg:w-72 lg:flex-shrink-0 lg:flex lg:flex-col lg:border-l lg:rounded-none lg:shadow-none lg:translate-y-0 ${
-          isSidebarOpen ? 'translate-y-0' : 'translate-y-full lg:translate-y-0 lg:hidden'
-        }`}>
-          
-          {/* Mobile bottom sheet drag handle */}
-          <div className="flex lg:hidden items-center justify-center pb-2 cursor-pointer" onClick={() => setIsSidebarOpen(false)}>
-            <div className="w-12 h-1.5 bg-gray-400/60 rounded-full" />
-          </div>
-
-          {/* Candidate Identity Card */}
-          <div className="bg-white p-3 rounded-md shadow-xs border border-gray-200 flex items-center gap-3">
-            <div className="w-11 h-11 rounded-full bg-slate-100 border border-gray-200 flex items-center justify-center text-gray-400">
-              <User className="w-6 h-6 stroke-1.5" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-xs font-bold text-gray-800 truncate leading-tight">{candidateName}</p>
-              <p className="text-[10px] text-gray-500 mt-0.5">Attempt: <span className="text-blue-600 font-semibold uppercase">JEE-CBT-1</span></p>
-            </div>
-          </div>
-
-          {/* Shape Legend Panel */}
-          <div className="bg-white p-3 border border-gray-200 rounded-md shadow-xs space-y-2.5">
-            <h4 className="text-[10px] font-extrabold text-gray-400 uppercase tracking-wider border-b border-gray-100 pb-1">
-              Response Summary
-            </h4>
-
-            <div className="grid grid-cols-2 gap-x-2 gap-y-2.5">
-              {/* Answered */}
-              <div className="flex items-center gap-2">
-                <JeeShapeIcon type="ANSWERED" text={String(getActiveSectionStats().answered)} size="w-7 h-7" />
-                <span className="text-[10px] font-bold text-gray-700 leading-tight">Answered</span>
+          <aside className="w-72 shrink-0 bg-[#e8eff7] border-l border-slate-300 p-4 flex flex-col gap-3 overflow-y-auto">
+            <div className="bg-white p-3 rounded-lg border border-slate-200 flex items-center gap-3">
+              <div className="w-10 h-10 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-500 shrink-0">
+                <User className="w-5 h-5" />
               </div>
-
-              {/* Not Answered */}
-              <div className="flex items-center gap-2">
-                <JeeShapeIcon type="NOT_ANSWERED" text={String(getActiveSectionStats().notAnswered)} size="w-7 h-7" />
-                <span className="text-[10px] font-bold text-gray-700 leading-tight">Not Answered</span>
-              </div>
-
-              {/* Not Visited */}
-              <div className="flex items-center gap-2">
-                <JeeShapeIcon type="NOT_VISITED" text={String(getActiveSectionStats().notVisited)} size="w-7 h-7" />
-                <span className="text-[10px] font-bold text-gray-700 leading-tight">Not Visited</span>
-              </div>
-
-              {/* Marked for Review */}
-              <div className="flex items-center gap-2">
-                <JeeShapeIcon type="MARKED_FOR_REVIEW" text={String(getActiveSectionStats().marked)} size="w-7 h-7" />
-                <span className="text-[10px] font-bold text-gray-700 leading-tight">Marked</span>
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-slate-900 truncate">{candidateName}</p>
+                <p className="text-[11px] text-slate-500 truncate">{examConfig.examLabel}</p>
               </div>
             </div>
 
-            {/* Answered & Marked for Review */}
-            <div className="flex items-start gap-2 pt-1.5 border-t border-gray-100">
-              <JeeShapeIcon type="ANSWERED_AND_MARKED_FOR_REVIEW" text={String(getActiveSectionStats().answeredMarked)} size="w-7 h-7" />
-              <div className="flex-1 min-w-0">
-                <span className="text-[10px] font-bold text-gray-700 leading-tight block">Ans & Marked</span>
-                <span className="text-[8px] text-gray-400 block leading-none mt-0.5">(evaluation active)</span>
+            <div className="bg-white p-3 rounded-lg border border-slate-200 space-y-2">
+              <div className="grid grid-cols-2 gap-2 text-[11px] font-semibold text-slate-700">
+                <div className="flex items-center gap-1.5">
+                  <JeeShapeIcon type="ANSWERED" text={String(activeSectionStats.answered)} size="w-7 h-7" />
+                  <span>Answered</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <JeeShapeIcon type="NOT_ANSWERED" text={String(activeSectionStats.notAnswered)} size="w-7 h-7" />
+                  <span>Not Ans</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <JeeShapeIcon type="NOT_VISITED" text={String(activeSectionStats.notVisited)} size="w-7 h-7" />
+                  <span>Not Visited</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <JeeShapeIcon type="MARKED_FOR_REVIEW" text={String(activeSectionStats.marked)} size="w-7 h-7" />
+                  <span>Marked</span>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 pt-1.5 border-t border-slate-100 text-[11px] font-semibold text-slate-700">
+                <JeeShapeIcon type="ANSWERED_AND_MARKED_FOR_REVIEW" text={String(activeSectionStats.answeredMarked)} size="w-7 h-7" />
+                <span>Answered & Marked (Evaluated)</span>
               </div>
             </div>
-          </div>
 
-          {/* Subject Division Header */}
-          <div className="bg-[#1e3a8a] text-white px-3 py-1.5 rounded-sm text-xs font-extrabold uppercase tracking-wider shadow-sm flex items-center justify-between">
-            <span>{activeSubject}</span>
-            <span className="text-[10px] text-blue-200">Palette</span>
-          </div>
-
-          {/* Shape Grid Navigation Palette */}
-          <div className="flex-1 overflow-y-auto bg-white p-3 border border-gray-200 rounded-md shadow-xs max-h-[280px]">
-            <div className="grid grid-cols-5 gap-2">
-              {activeSubjectQuestions.map((q, qIdx) => {
-                const state = (responses[q.id]?.state as any) || 'NOT_VISITED';
-                const isCurrent = q.id === currentQuestionId;
-                return (
-                  <button
-                    key={q.id}
-                    onClick={() => handleVisitQuestion(q.id)}
-                    className={`relative aspect-square transition duration-150 transform active:scale-95 cursor-pointer outline-none rounded-sm ${
-                      isCurrent ? 'ring-2 ring-blue-600 ring-offset-2 z-10 scale-105 shadow-md' : 'hover:opacity-90'
-                    }`}
-                  >
-                    <JeeShapeIcon
-                      type={state}
-                      text={String(qIdx + 1)}
-                      size="w-full h-full"
-                    />
-                  </button>
-                );
-              })}
+            <div className="bg-[#1e3a8a] text-white px-3 py-1.5 rounded text-xs font-bold flex items-center justify-between">
+              <span className="truncate">{activeSubject}</span>
+              <span className="text-[11px] text-blue-200 tabular-nums">{activeSubjectQuestions.length} Qs</span>
             </div>
-          </div>
 
-          {/* Sidebar bottom action (Submit Test) */}
-          <div className="pt-2">
+            <div className="flex-1 overflow-y-auto bg-white p-3 rounded-lg border border-slate-200 min-h-[160px]">
+              <div className="grid grid-cols-5 gap-2">
+                {activeSubjectQuestions.map((q, qIdx) => {
+                  const st = responses[q.id]?.state || 'NOT_VISITED';
+                  const isCurr = q.id === currentQuestion?.id;
+                  return (
+                    <button
+                      key={q.id}
+                      type="button"
+                      onClick={() => handleVisitQuestion(q.id)}
+                      aria-label={`Question ${qIdx + 1} (${q.id})`}
+                      className={`relative aspect-square rounded transition-transform cursor-pointer ${
+                        isCurr ? 'ring-2 ring-blue-600 ring-offset-1 scale-105 z-10' : 'hover:opacity-90'
+                      }`}
+                    >
+                      <JeeShapeIcon type={st} text={String(qIdx + 1)} size="w-full h-full" />
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             <button
-              onClick={() => {
-                const activeQId = currentQuestionIdRef.current;
-                if (activeQId) {
-                  setResponses(prev => {
-                    const current = prev[activeQId];
-                    if (current && current.answer && current.answer.trim() !== '' && !current.isAnswered) {
-                      return {
-                        ...prev,
-                        [activeQId]: {
-                          ...current,
-                          isAnswered: true,
-                          state: current.isMarkedForReview ? 'ANSWERED_AND_MARKED_FOR_REVIEW' : 'ANSWERED'
-                        }
-                      };
-                    }
-                    return prev;
-                  });
-                }
-                setIsSubmitModalOpen(true);
-              }}
-              className="w-full py-3 bg-red-600 hover:bg-red-700 text-white font-extrabold text-xs rounded shadow hover:shadow-md transition uppercase tracking-wider cursor-pointer text-center"
+              type="button"
+              onClick={() => setIsSubmitModalOpen(true)}
+              className="w-full py-2.5 bg-red-600 hover:bg-red-700 text-white font-bold text-xs rounded-lg transition-colors cursor-pointer"
             >
               Submit Examination
             </button>
-          </div>
-
-        </div>
-
+          </aside>
+        )}
       </div>
 
-      {/* 3.7 SUBMIT FLOW CONFIRMATION MODAL */}
+      {/* Submit Confirmation Modal */}
       {isSubmitModalOpen && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-50 p-4 select-none animate-fade-in" id="submit-modal">
-          <div className="bg-white rounded-xl border border-gray-200 shadow-2xl max-w-xl w-full p-6 space-y-4">
-            <h3 className="text-base font-extrabold text-gray-900 flex items-center gap-2">
-              <CheckCircle className="w-5 h-5 text-green-600" />
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-50 p-4" role="dialog" aria-modal="true">
+          <div className="bg-white rounded-xl border border-slate-200 shadow-2xl max-w-xl w-full p-6 space-y-4 text-slate-900">
+            <h3 className="text-base font-bold flex items-center gap-2">
+              <CheckCircle className="w-5 h-5 text-emerald-600" />
               Confirm Examination Submission
             </h3>
-            
-            <p className="text-xs text-gray-500 leading-relaxed">
-              You are about to submit your JEE Computer-Based Test response sheet. Please review your attempt distribution metrics across subjects before confirming submission.
+            <p className="text-xs text-slate-600">
+              Review your subject-wise attempt summary before submitting. All answered and answered-marked responses will be graded immediately.
             </p>
-
-            {/* Summary Grid */}
-            <div className="border border-gray-200 rounded-lg overflow-hidden">
-              <table className="w-full text-left text-xs border-collapse">
+            <div className="border border-slate-200 rounded-lg overflow-hidden">
+              <table className="w-full text-left text-xs border-collapse tabular-nums">
                 <thead>
-                  <tr className="bg-slate-100 text-gray-700 font-bold border-b border-gray-200">
-                    <th className="p-2 border-r border-gray-200">Subject</th>
-                    <th className="p-2 border-r border-gray-200 text-center">Ans</th>
-                    <th className="p-2 border-r border-gray-200 text-center">Not Ans</th>
-                    <th className="p-2 border-r border-gray-200 text-center">Marked</th>
-                    <th className="p-2 border-r border-gray-200 text-center">Ans+Mkd</th>
-                    <th className="p-2 text-center">Not Visited</th>
+                  <tr className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
+                    <th className="p-2.5">Subject</th>
+                    <th className="p-2.5 text-center">Answered</th>
+                    <th className="p-2.5 text-center">Not Ans</th>
+                    <th className="p-2.5 text-center">Marked</th>
+                    <th className="p-2.5 text-center">Ans+Mkd</th>
+                    <th className="p-2.5 text-center">Not Visited</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-200">
-                  {subjects.map(sub => {
-                    const stats = getSectionStats(sub);
+                <tbody className="divide-y divide-slate-200">
+                  {subjects.map((sub) => {
+                    const s = getSectionStats(sub);
                     return (
-                      <tr key={sub} className="hover:bg-slate-50/50">
-                        <td className="p-2 font-bold border-r border-gray-200 text-gray-700">{sub}</td>
-                        <td className="p-2 border-r border-gray-200 text-center text-green-600 font-bold">{stats.answered}</td>
-                        <td className="p-2 border-r border-gray-200 text-center text-red-500 font-bold">{stats.notAnswered}</td>
-                        <td className="p-2 border-r border-gray-200 text-center text-purple-600 font-bold">{stats.marked}</td>
-                        <td className="p-2 border-r border-gray-200 text-center text-purple-600 font-bold">{stats.answeredMarked}</td>
-                        <td className="p-2 text-center text-gray-400 font-bold">{stats.notVisited}</td>
+                      <tr key={sub}>
+                        <td className="p-2.5 font-semibold text-slate-800">{sub}</td>
+                        <td className="p-2.5 text-center text-emerald-700 font-bold">{s.answered}</td>
+                        <td className="p-2.5 text-center text-red-600 font-bold">{s.notAnswered}</td>
+                        <td className="p-2.5 text-center text-purple-700 font-bold">{s.marked}</td>
+                        <td className="p-2.5 text-center text-purple-700 font-bold">{s.answeredMarked}</td>
+                        <td className="p-2.5 text-center text-slate-500">{s.notVisited}</td>
                       </tr>
                     );
                   })}
                 </tbody>
               </table>
             </div>
-
-            {/* Warning details */}
-            <div className="p-3 bg-yellow-50 border border-yellow-100 rounded-lg flex gap-2 items-start text-xs text-yellow-700">
-              <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0" />
-              <div>
-                <p className="font-bold">Important Warning</p>
-                <p className="text-[11px] leading-relaxed">Once submitted, you cannot resume or alter your responses. All answered and answered-marked questions will be auto-graded according to your active marking rules.</p>
-              </div>
-            </div>
-
-            <div className="flex gap-2.5 justify-end pt-2">
+            <div className="flex justify-end gap-2.5 pt-2">
               <button
+                type="button"
                 onClick={() => setIsSubmitModalOpen(false)}
-                className="px-4 py-2 border border-gray-300 hover:bg-gray-100 text-gray-700 font-semibold text-xs rounded-lg transition cursor-pointer"
+                className="px-4 py-2 border border-slate-300 hover:bg-slate-100 text-slate-700 font-semibold text-xs rounded-lg cursor-pointer"
               >
-                Go Back to Exam
+                Return to Exam
               </button>
               <button
-                onClick={handleConfirmSubmit}
-                className="px-6 py-2 bg-green-600 hover:bg-green-700 text-white font-bold text-xs rounded-lg shadow transition cursor-pointer"
+                type="button"
+                onClick={() => {
+                  setIsSubmitModalOpen(false);
+                  executeSubmission();
+                }}
+                className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-lg cursor-pointer"
               >
                 Confirm Submit
               </button>
@@ -1455,150 +1420,129 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
         </div>
       )}
 
-      {/* QUESTION PAPER PORTAL OVERLAY MODAL */}
+      {/* Custom Iframe-Safe Pause & Exit Modal (replaces window.confirm) */}
+      {isExitModalOpen && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-50 p-4" role="dialog" aria-modal="true">
+          <div className="bg-white rounded-xl border border-slate-200 shadow-2xl max-w-md w-full p-6 space-y-4 text-slate-900">
+            <h3 className="text-base font-bold">Pause Exam and Exit?</h3>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Your responses, remaining time, and question-level telemetry have been saved to IndexedDB. You can resume this exact session anytime from the portal.
+            </p>
+            <div className="flex justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setIsExitModalOpen(false)}
+                className="px-4 py-2 border border-slate-300 hover:bg-slate-100 text-slate-700 font-semibold text-xs rounded-lg cursor-pointer"
+              >
+                Stay in Exam
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  flushToStorage(true);
+                  setIsExitModalOpen(false);
+                  onExit();
+                }}
+                className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-lg cursor-pointer"
+              >
+                Pause & Exit
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Full Question Paper Modal */}
       {isQuestionPaperModalOpen && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-50 p-4 select-none animate-fade-in" id="question-paper-modal">
-          <div className="bg-white rounded-xl border border-gray-200 shadow-2xl max-w-4xl w-full max-h-[85vh] flex flex-col">
-            <div className="p-4 bg-slate-900 text-white flex justify-between items-center rounded-t-xl">
-              <h3 className="text-sm font-extrabold flex items-center gap-2">
-                <FileText className="w-4 h-4 text-yellow-400" />
-                Active Test Question Paper: <span className="text-yellow-400">{test.name}</span>
-              </h3>
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-50 p-4" role="dialog" aria-modal="true">
+          <div className="bg-white rounded-xl border border-slate-200 shadow-2xl max-w-4xl w-full max-h-[85vh] flex flex-col text-slate-900">
+            <div className="px-5 py-3.5 bg-slate-900 text-white flex justify-between items-center rounded-t-xl">
+              <h3 className="text-sm font-bold">Question Paper — {test.name}</h3>
               <button
+                type="button"
                 onClick={() => setIsQuestionPaperModalOpen(false)}
-                className="p-1 hover:bg-slate-800 rounded transition text-slate-400 hover:text-white cursor-pointer"
+                aria-label="Close question paper"
+                className="p-1 hover:bg-slate-800 rounded text-slate-400 hover:text-white cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            
-            <div className="flex-1 overflow-y-auto p-6 space-y-8 bg-slate-50">
-              {subjects.map(sub => {
-                const qList = questionsBySubject[sub] || [];
-                return (
-                  <div key={sub} className="space-y-4">
-                    <h4 className="text-xs font-bold text-blue-700 bg-blue-50 border-b border-blue-200 px-3 py-1 rounded uppercase tracking-wider">
-                      {sub} ({qList.length} Questions)
-                    </h4>
-                    <div className="space-y-6 divide-y divide-gray-200">
-                      {qList.map((q, idx) => (
-                        <div key={q.id} className="pt-4 first:pt-0 space-y-3">
-                          <div className="flex items-center justify-between text-xs font-bold text-gray-500">
-                            <span>Question {idx + 1} (ID: {q.id})</span>
-                            <span className="uppercase text-[10px] tracking-wider px-2 py-0.5 bg-gray-200 text-gray-700 rounded">
-                              {q.answerType}
-                            </span>
-                          </div>
-                          <div className="prose prose-sm max-w-none text-gray-850">
-                            <LatexRenderer text={q.body} />
-                          </div>
-                          {q.answerType === 'mcq' && (
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
-                              {q.options.map((opt, oIdx) => (
-                                <div key={oIdx} className="p-2 border border-gray-200 bg-white rounded flex gap-2">
-                                  <span className="font-bold text-gray-500">{String.fromCharCode(65 + oIdx)}.</span>
-                                  <LatexRenderer text={opt.text} />
-                                </div>
-                              ))}
-                            </div>
-                          )}
+            <div className="flex-1 overflow-y-auto p-6 space-y-6 bg-slate-50">
+              {subjects.map((sub) => (
+                <div key={sub} className="space-y-4">
+                  <h4 className="text-xs font-bold text-blue-800 bg-blue-50 border border-blue-200 px-3 py-1.5 rounded">
+                    {sub} ({(questionsBySubject[sub] || []).length} Questions)
+                  </h4>
+                  <div className="space-y-5 divide-y divide-slate-200">
+                    {(questionsBySubject[sub] || []).map((q, idx) => (
+                      <div key={q.id} className="pt-4 first:pt-0 space-y-2">
+                        <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+                          <span>Question {idx + 1} ({q.id})</span>
+                          <span>{q.answerType.toUpperCase()}</span>
                         </div>
-                      ))}
-                    </div>
+                        <LatexRenderer text={q.body} className="text-sm text-slate-900" />
+                        {q.answerType === 'mcq' && (
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
+                            {q.options.map((o, oIdx) => (
+                              <div key={o.id} className="p-2 border border-slate-200 bg-white rounded flex gap-2">
+                                <span className="font-bold text-slate-500">{String.fromCharCode(65 + oIdx)}.</span>
+                                <LatexRenderer text={o.text} />
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    ))}
                   </div>
-                );
-              })}
+                </div>
+              ))}
             </div>
-            
-            <div className="p-4 bg-slate-100 border-t border-gray-200 flex justify-end">
+            <div className="px-5 py-3 bg-slate-100 border-t border-slate-200 flex justify-end">
               <button
+                type="button"
                 onClick={() => setIsQuestionPaperModalOpen(false)}
-                className="px-6 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded shadow transition cursor-pointer"
+                className="px-5 py-2 bg-[#1e3a8a] text-white text-xs font-bold rounded-lg cursor-pointer"
               >
-                Close Question Paper
+                Close
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* GENERAL INSTRUCTIONS REFERENCE OVERLAY MODAL */}
+      {/* Instructions Reference Modal */}
       {isInstructionsModalOpen && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-50 p-4 select-none animate-fade-in" id="instructions-modal">
-          <div className="bg-white rounded-xl border border-gray-200 shadow-2xl max-w-3xl w-full max-h-[80vh] flex flex-col">
-            <div className="p-4 bg-slate-900 text-white flex justify-between items-center rounded-t-xl">
-              <h3 className="text-sm font-extrabold flex items-center gap-2">
-                <HelpCircle className="w-4 h-4 text-blue-400" />
-                General Instructions Reference
-              </h3>
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-50 p-4" role="dialog" aria-modal="true">
+          <div className="bg-white rounded-xl border border-slate-200 shadow-2xl max-w-2xl w-full p-6 space-y-4 text-slate-900">
+            <div className="flex justify-between items-center border-b border-slate-200 pb-3">
+              <h3 className="text-sm font-bold">{examConfig.examLabel} Rules & Marking</h3>
               <button
+                type="button"
                 onClick={() => setIsInstructionsModalOpen(false)}
-                className="p-1 hover:bg-slate-800 rounded transition text-slate-400 hover:text-white cursor-pointer"
+                aria-label="Close instructions"
+                className="p-1 hover:bg-slate-100 rounded text-slate-500 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            
-            <div className="flex-1 overflow-y-auto p-6 space-y-4 text-xs text-gray-600 leading-relaxed">
-              <p className="font-bold text-gray-800">Please read the instructions carefully:</p>
-              <ol className="list-decimal pl-5 space-y-2.5">
-                <li>
-                  <span className="font-semibold text-gray-800">Total Duration:</span> Total duration of this examination is 3 hours (180 minutes).
-                </li>
-                <li>
-                  The server clock is started automatically. The countdown timer in the top-right of your screen indicates the remaining time. When the timer hits zero, the exam commits an <span className="font-bold text-blue-600">automatic submission</span>.
-                </li>
-                <li>
-                  The status of questions in the Question Palette on the right displays:
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mt-3">
-                    <div className="flex items-center gap-2">
-                      <JeeShapeIcon type="NOT_VISITED" text="1" size="w-7 h-7" />
-                      <span>Not Visited (Grey Square)</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <JeeShapeIcon type="NOT_ANSWERED" text="2" size="w-7 h-7" />
-                      <span>Not Answered (Red Pentagon Down)</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <JeeShapeIcon type="ANSWERED" text="3" size="w-7 h-7" />
-                      <span>Answered (Green Pentagon Up)</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <JeeShapeIcon type="MARKED_FOR_REVIEW" text="4" size="w-7 h-7" />
-                      <span>Marked for Review (Purple Circle)</span>
-                    </div>
-                    <div className="flex items-center gap-2 md:col-span-2">
-                      <JeeShapeIcon type="ANSWERED_AND_MARKED_FOR_REVIEW" text="5" size="w-7 h-7" />
-                      <span>Answered & Marked for Review (will be considered for evaluation)</span>
-                    </div>
-                  </div>
-                </li>
-                <li>
-                  <span className="font-bold text-gray-800">Action Keys:</span>
-                  <ul className="list-disc pl-5 mt-1 space-y-1">
-                    <li><span className="font-semibold">Save & Next:</span> Confirms response and moves to the next question.</li>
-                    <li><span className="font-semibold">Clear Response:</span> Resets answer field for active question.</li>
-                    <li><span className="font-semibold">Mark for Review & Next:</span> Marks the response and moves forward.</li>
-                  </ul>
-                </li>
-                <li>
-                  <span className="font-bold text-yellow-600">Compliance Blocker:</span> Avoid switching tabs or closing browser window to prevent security logs and suspension warnings.
-                </li>
-              </ol>
+            <div className="text-xs text-slate-700 space-y-2.5 leading-relaxed">
+              <p><strong>Duration:</strong> {examConfig.durationMinutes} minutes</p>
+              <p><strong>MCQ Marking:</strong> +{markingScheme.mcqPositive} correct / {markingScheme.mcqNegative} wrong</p>
+              <p><strong>Numerical Marking:</strong> +{markingScheme.numericalPositive} correct / {markingScheme.numericalNoNegative ? 0 : markingScheme.numericalNegative} wrong</p>
+              {examConfig.sectionalRulesNote && <p><strong>Notes:</strong> {examConfig.sectionalRulesNote}</p>}
             </div>
-            
-            <div className="p-4 bg-slate-100 border-t border-gray-200 flex justify-end">
+            <div className="flex justify-end pt-2">
               <button
+                type="button"
                 onClick={() => setIsInstructionsModalOpen(false)}
-                className="px-6 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded shadow transition cursor-pointer"
+                className="px-5 py-2 bg-[#1e3a8a] text-white text-xs font-bold rounded-lg cursor-pointer"
               >
-                Close Instructions
+                Close
               </button>
             </div>
           </div>
         </div>
       )}
-
     </div>
   );
 };

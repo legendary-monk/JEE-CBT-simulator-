@@ -3,673 +3,737 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useRef, useMemo } from 'react';
-import { parseTexFile } from '../parser';
-import { Test, MarkingScheme } from '../types';
+import React, { useState, useRef, useEffect } from 'react';
+import { parseTexFile } from '../utils/latexParser';
+import { ExamConfig, ExamPreset, MarkingScheme, ParseResult, Test } from '../types';
+import { EXAM_PRESETS } from '../data/jeeAtlasData';
 import { SAMPLE_TEX_CONTENT } from '../data/sampleTex';
-import { Upload, AlertCircle, Sparkles, BookOpen, FileCode, CheckCircle, HelpCircle } from 'lucide-react';
+import {
+  Upload,
+  AlertCircle,
+  AlertTriangle,
+  BookOpen,
+  FileCode2,
+  CheckCircle2,
+  Wand2,
+  Play,
+  Trash2,
+  Clock,
+} from 'lucide-react';
 
 interface UploadManagerProps {
-  onTestLoaded: (test: Test, markingScheme: MarkingScheme, candidateName: string) => void;
+  onTestLoaded: (test: Test, markingScheme: MarkingScheme, examConfig: ExamConfig, candidateName: string) => void;
   existingTests: Test[];
-  onSelectExistingTest: (test: Test, markingScheme: MarkingScheme, candidateName: string) => void;
+  onSelectExistingTest: (test: Test, markingScheme: MarkingScheme, examConfig: ExamConfig, candidateName: string) => void;
   onDeleteTest: (testId: string) => void;
+  onOpenPromptGenerator: (preset: ExamPreset) => void;
 }
 
-const quotes = [
-  { text: "I would rather have questions that can't be answered than answers that can't be questioned.", author: "Richard Feynman" },
-  { text: "Nothing in life is to be feared, it is only to be understood.", author: "Marie Curie" },
-  { text: "An equation has no meaning for me unless it expresses a thought of God.", author: "Srinivasa Ramanujan" },
-  { text: "If I have seen further, it is by standing on the shoulders of giants.", author: "Isaac Newton" },
-  { text: "Ask the right questions, and nature will open the doors to her secrets.", author: "C.V. Raman" },
-  { text: "You have power over your mind, not outside events. Realize this, and you will find strength.", author: "Marcus Aurelius" },
-  { text: "Difficulties strengthen the mind, as labor does the body.", author: "Seneca" },
-  { text: "In the middle of difficulty lies opportunity.", author: "Albert Einstein" },
-  { text: "Nothing is too wonderful to be true if it be consistent with the laws of nature.", author: "Michael Faraday" },
-  { text: "Dream is not that which you see while sleeping, it is something that does not let you sleep.", author: "A.P.J. Abdul Kalam" },
-  { text: "We are what we repeatedly do. Excellence, then, is not an act, but a habit.", author: "Aristotle" },
-  { text: "Mathematics is the queen of sciences.", author: "Carl Friedrich Gauss" },
-  { text: "Measure what is measurable, and make measurable what is not so.", author: "Galileo Galilei" },
-  { text: "It is not what happens to you, but how you react to it that matters.", author: "Epictetus" }
-];
+const PRESET_ORDER: ExamPreset[] = ['jee-main', 'bitsat', 'kcet', 'jee-advanced', 'custom'];
 
 export const UploadManager: React.FC<UploadManagerProps> = ({
   onTestLoaded,
   existingTests,
   onSelectExistingTest,
   onDeleteTest,
+  onOpenPromptGenerator,
 }) => {
-  const [candidateName, setCandidateName] = useState('JEE Aspirant');
-  const [testName, setTestName] = useState('JEE Mock Challenge');
-  const [activeTab, setActiveTab] = useState<'upload' | 'paste' | 'existing'>('upload');
+  const [candidateName, setCandidateName] = useState('Aarav Sharma');
+  const [testName, setTestName] = useState('JEE Main 2027 Part Test — PCM');
+  const [activeTab, setActiveTab] = useState<'existing' | 'upload' | 'paste'>('existing');
   const [pasteContent, setPasteContent] = useState('');
-  
-  // Marking Scheme states
-  const [preset, setPreset] = useState<MarkingScheme['preset']>('jee-main');
+
+  // Exam & Marking Config (automatically synced from \begin{examconfig} or manually edited)
+  const [examPreset, setExamPreset] = useState<ExamPreset>('jee-main');
+  const [durationMinutes, setDurationMinutes] = useState(180);
+  const [hasBonusSection, setHasBonusSection] = useState(false);
+  const [bonusQuestionCount, setBonusQuestionCount] = useState(0);
+
   const [mcqPos, setMcqPos] = useState(4);
   const [mcqNeg, setMcqNeg] = useState(-1);
   const [numPos, setNumPos] = useState(4);
   const [numNeg, setNumNeg] = useState(-1);
-  const [numNoNeg, setNumNoNeg] = useState(false); // JEE Main NAT no-negative variant
+  const [numNoNeg, setNumNoNeg] = useState(false);
   const [subPos, setSubPos] = useState(4);
   const [subNeg, setSubNeg] = useState(0);
 
-  const [errors, setErrors] = useState<string[]>([]);
-  const [successInfo, setSuccessInfo] = useState<string | null>(null);
-  const [parsedQuestionsCount, setParsedQuestionsCount] = useState(0);
-  const [currentParsedQuestions, setCurrentParsedQuestions] = useState<any[]>([]);
-
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [parseResult, setParseResult] = useState<ParseResult | null>(null);
+  const [headerAutoDetected, setHeaderAutoDetected] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
   const [isDragActive, setIsDragActive] = useState(false);
 
-  // Generate a consistent Ticket ID and Quote per mount session
-  const ticketId = useMemo(() => {
-    const rand = Math.floor(100000 + Math.random() * 900000);
-    return `TKT-${rand}-JEE`;
-  }, []);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const debounceRef = useRef<number | null>(null);
 
-  const selectedQuote = useMemo(() => {
-    return quotes[Math.floor(Math.random() * quotes.length)];
-  }, []);
+  const applyPreset = (presetKey: ExamPreset) => {
+    const def = EXAM_PRESETS[presetKey];
+    setExamPreset(presetKey);
+    setDurationMinutes(def.config.durationMinutes);
+    setHasBonusSection(def.config.hasBonusSection);
+    setBonusQuestionCount(def.config.bonusQuestionCount);
+    setMcqPos(def.markingScheme.mcqPositive);
+    setMcqNeg(def.markingScheme.mcqNegative);
+    setNumPos(def.markingScheme.numericalPositive);
+    setNumNeg(def.markingScheme.numericalNegative);
+    setNumNoNeg(def.markingScheme.numericalNoNegative);
+    setSubPos(def.markingScheme.subjectivePositive);
+    setSubNeg(def.markingScheme.subjectiveNegative);
+  };
 
-  // Preset update triggers
-  const handlePresetChange = (selectedPreset: MarkingScheme['preset']) => {
-    setPreset(selectedPreset);
-    if (selectedPreset === 'jee-main') {
-      setMcqPos(4);
-      setMcqNeg(-1);
-      setNumPos(4);
-      setNumNeg(-1);
-      setNumNoNeg(false);
-      setSubPos(4);
-      setSubNeg(0);
-    } else if (selectedPreset === 'jee-advanced') {
-      setMcqPos(3);
-      setMcqNeg(-1);
-      setNumPos(3);
-      setNumNeg(0);
-      setNumNoNeg(true);
-      setSubPos(3);
-      setSubNeg(0);
-    } else if (selectedPreset === 'no-negative') {
-      setMcqPos(4);
-      setMcqNeg(0);
-      setNumPos(4);
-      setNumNeg(0);
-      setNumNoNeg(true);
-      setSubPos(4);
-      setSubNeg(0);
+  const buildCurrentConfigs = (): { scheme: MarkingScheme; config: ExamConfig } => {
+    const base = EXAM_PRESETS[examPreset];
+    const scheme: MarkingScheme = {
+      preset: examPreset,
+      mcqPositive: Number(mcqPos),
+      mcqNegative: Number(mcqNeg),
+      numericalPositive: Number(numPos),
+      numericalNegative: numNoNeg ? 0 : Number(numNeg),
+      numericalNoNegative: numNoNeg,
+      subjectivePositive: Number(subPos),
+      subjectiveNegative: Number(subNeg),
+      bonusPositive: hasBonusSection ? Number(mcqPos) : undefined,
+      bonusNegative: hasBonusSection ? Number(mcqNeg) : undefined,
+    };
+    const config: ExamConfig = {
+      ...base.config,
+      examType: examPreset,
+      examLabel: base.label,
+      durationMinutes: Math.max(5, Number(durationMinutes) || 180),
+      hasBonusSection,
+      bonusQuestionCount: hasBonusSection ? Math.max(0, Number(bonusQuestionCount) || 12) : 0,
+    };
+    return { scheme, config };
+  };
+
+  const runStrictParse = (rawTex: string) => {
+    setFormError(null);
+    setHeaderAutoDetected(null);
+    const res = parseTexFile(rawTex);
+    setParseResult(res);
+
+    // Apply \begin{examconfig} overrides automatically if detected
+    if (res.title) setTestName(res.title);
+    if (res.examConfig?.examType) {
+      const detectedType = res.examConfig.examType;
+      const base = EXAM_PRESETS[detectedType];
+      setExamPreset(detectedType);
+      setDurationMinutes(res.examConfig.durationMinutes ?? base.config.durationMinutes);
+      setHasBonusSection(res.examConfig.hasBonusSection ?? base.config.hasBonusSection);
+      setBonusQuestionCount(res.examConfig.bonusQuestionCount ?? base.config.bonusQuestionCount);
+      setHeaderAutoDetected(`Auto-configured from \\begin{examconfig}: ${base.label} (${res.examConfig.durationMinutes ?? base.config.durationMinutes} min)`);
+    }
+    if (res.markingScheme) {
+      if (res.markingScheme.mcqPositive !== undefined) setMcqPos(res.markingScheme.mcqPositive);
+      if (res.markingScheme.mcqNegative !== undefined) setMcqNeg(res.markingScheme.mcqNegative);
+      if (res.markingScheme.numericalPositive !== undefined) setNumPos(res.markingScheme.numericalPositive);
+      if (res.markingScheme.numericalNegative !== undefined) setNumNeg(res.markingScheme.numericalNegative);
+      if (res.markingScheme.numericalNoNegative !== undefined) setNumNoNeg(res.markingScheme.numericalNoNegative);
+      if (res.markingScheme.subjectivePositive !== undefined) setSubPos(res.markingScheme.subjectivePositive);
+      if (res.markingScheme.subjectiveNegative !== undefined) setSubNeg(res.markingScheme.subjectiveNegative);
     }
   };
 
-  const processContent = (text: string) => {
-    setErrors([]);
-    setSuccessInfo(null);
-    const { questions, errors: parseErrors } = parseTexFile(text);
-
-    if (parseErrors.length > 0) {
-      setErrors(parseErrors);
-      setCurrentParsedQuestions([]);
-      setParsedQuestionsCount(0);
+  // Debounced parsing when typing in Paste tab (fixes keystroke lag on large papers!)
+  const handlePasteChange = (val: string) => {
+    setPasteContent(val);
+    if (debounceRef.current) window.clearTimeout(debounceRef.current);
+    if (!val.trim()) {
+      setParseResult(null);
       return;
     }
+    debounceRef.current = window.setTimeout(() => {
+      runStrictParse(val);
+    }, 320);
+  };
 
-    if (questions.length === 0) {
-      setErrors(['No questions found inside file. Please ensure questions are inside \\begin{quizquestion} blocks.']);
-      setCurrentParsedQuestions([]);
-      return;
-    }
+  useEffect(() => {
+    return () => {
+      if (debounceRef.current) window.clearTimeout(debounceRef.current);
+    };
+  }, []);
 
-    setCurrentParsedQuestions(questions);
-    setParsedQuestionsCount(questions.length);
-    setSuccessInfo(`Successfully validated ${questions.length} questions! Ready to proceed.`);
+  const handleFileLoad = (file: File) => {
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const text = (ev.target?.result as string) || '';
+      setTestName(file.name.replace(/\.[^/.]+$/, ''));
+      setPasteContent(text);
+      runStrictParse(text);
+    };
+    reader.readAsText(file);
   };
 
   const handleDrag = (e: React.DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    if (e.type === "dragenter" || e.type === "dragover") {
-      setIsDragActive(true);
-    } else if (e.type === "dragleave") {
-      setIsDragActive(false);
-    }
+    setIsDragActive(e.type === 'dragenter' || e.type === 'dragover');
   };
 
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
     setIsDragActive(false);
-
-    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-      const file = e.dataTransfer.files[0];
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        const text = event.target?.result as string;
-        setTestName(file.name.replace(/\.[^/.]+$/, ""));
-        processContent(text);
-      };
-      reader.readAsText(file);
-    }
+    if (e.dataTransfer.files?.[0]) handleFileLoad(e.dataTransfer.files[0]);
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) {
-      const file = e.target.files[0];
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        const text = event.target?.result as string;
-        setTestName(file.name.replace(/\.[^/.]+$/, ""));
-        processContent(text);
-      };
-      reader.readAsText(file);
-    }
-  };
-
-  const loadSample = () => {
-    setTestName('JEE Sample Mock Challenge');
-    processContent(SAMPLE_TEX_CONTENT);
+  const handleLoadSampleIntoEditor = () => {
     setActiveTab('paste');
     setPasteContent(SAMPLE_TEX_CONTENT);
+    runStrictParse(SAMPLE_TEX_CONTENT);
   };
 
-  const handleStartExam = () => {
-    if (currentParsedQuestions.length === 0) {
-      setErrors(['Please load or paste a valid .tex or .latex file first.']);
-      return;
-    }
+  const canLaunchParsed =
+    parseResult !== null &&
+    parseResult.errors.length === 0 &&
+    parseResult.questions.length > 0;
 
+  const handleLaunchParsedTest = () => {
     if (!candidateName.trim()) {
-      setErrors(['Please enter candidate name to track your analytics.']);
+      setFormError('Enter a candidate name before launching.');
+      return;
+    }
+    if (!canLaunchParsed || !parseResult) {
+      setFormError('Fix all pre-test LaTeX validation errors before launching.');
       return;
     }
 
-    const test: Test = {
+    const { scheme, config } = buildCurrentConfigs();
+    const newTest: Test = {
       id: crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2),
-      name: testName || 'JEE Practice Exam',
-      questions: currentParsedQuestions,
-      createdAt: Date.now()
+      name: testName.trim() || 'Untitled CBT Paper',
+      questions: parseResult.questions,
+      createdAt: Date.now(),
+      examConfig: config,
+      defaultMarkingScheme: scheme,
     };
 
-    const scheme: MarkingScheme = {
-      preset,
-      mcqPositive: Number(mcqPos),
-      mcqNegative: Number(mcqNeg),
-      numericalPositive: Number(numPos),
-      numericalNegative: numNoNeg ? 0 : Number(numNeg),
-      numericalNoNegative: numNoNeg,
-      subjectivePositive: Number(subPos),
-      subjectiveNegative: Number(subNeg)
-    };
-
-    onTestLoaded(test, scheme, candidateName);
+    onTestLoaded(newTest, scheme, config, candidateName.trim());
   };
 
-  const handleStartExistingExam = (test: Test) => {
+  const handleLaunchSavedTest = (t: Test) => {
     if (!candidateName.trim()) {
-      setErrors(['Please enter candidate name to track your analytics.']);
+      setFormError('Enter a candidate name before launching.');
       return;
     }
-
-    const scheme: MarkingScheme = {
-      preset,
-      mcqPositive: Number(mcqPos),
-      mcqNegative: Number(mcqNeg),
-      numericalPositive: Number(numPos),
-      numericalNegative: numNoNeg ? 0 : Number(numNeg),
-      numericalNoNegative: numNoNeg,
-      subjectivePositive: Number(subPos),
-      subjectiveNegative: Number(subNeg)
-    };
-
-    onSelectExistingTest(test, scheme, candidateName);
+    const { scheme, config } = buildCurrentConfigs();
+    onSelectExistingTest(
+      t,
+      t.defaultMarkingScheme || scheme,
+      t.examConfig || config,
+      candidateName.trim()
+    );
   };
 
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8 pb-12 animate-fade-in" id="upload-manager-root">
-      {/* Visual Identity Section */}
-      <div className="text-center space-y-2">
-        <span className="inline-block px-3 py-1 bg-graphite text-instrument-steel text-[10px] font-mono font-bold rounded border border-instrument-steel/20 uppercase tracking-wider">
-          Standard NTA Interface Emulator
-        </span>
-        <h1 className="text-3xl font-serif font-bold text-chalk-white tracking-tight">
-          JEE Computer-Based Test (CBT) Portal
-        </h1>
-        <p className="text-instrument-steel max-w-xl mx-auto text-sm leading-relaxed">
-          A fully client-side JEE simulator. Load custom <code className="font-mono text-xs text-circuit-amber">.tex</code> or <code className="font-mono text-xs text-circuit-amber">.latex</code> papers, configure specific marking rules, and measure calibration on real math.
-        </p>
+    <div className="max-w-7xl mx-auto px-6 py-8 space-y-6" id="upload-manager-root">
+      {/* Top Action Banner */}
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-white/10 pb-6">
+        <div className="space-y-1.5">
+          <h1 className="text-2xl font-bold tracking-tight text-slate-100">
+            CBT Test Arena & Paper Compiler
+          </h1>
+          <p className="text-sm text-slate-400 max-w-2xl">
+            Configure exam rules for JEE Main, BITSAT, KCET, or custom papers. Validate LaTeX papers strictly before launch, or generate a ready-to-paste PDF-to-LaTeX prompt.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => onOpenPromptGenerator(examPreset)}
+          className="px-4 py-2.5 rounded-lg bg-[#1B212E] hover:bg-[#232A3A] border border-white/10 text-xs font-semibold text-[#5EEAD4] flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer self-start lg:self-auto"
+        >
+          <Wand2 className="w-4 h-4" />
+          PDF to LaTeX Prompt Generator
+        </button>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Configuration Column (Left) */}
-        <div className="lg:col-span-1 space-y-6">
-          {/* Hall Ticket Card Motif */}
-          <div className="bg-graphite rounded-xl border border-instrument-steel/30 p-5 shadow-sm space-y-5 relative overflow-hidden">
-            
-            {/* Notch Cutouts & Perforation */}
-            <div className="absolute top-[68%] left-0 -translate-y-1/2 -translate-x-1/2 w-4 h-4 bg-blueprint-bg rounded-full border-r border-instrument-steel/30" />
-            <div className="absolute top-[68%] right-0 -translate-y-1/2 translate-x-1/2 w-4 h-4 bg-blueprint-bg rounded-full border-l border-instrument-steel/30" />
-            
-            {/* Top section: Ticket Header */}
-            <div className="space-y-4">
-              <div className="flex justify-between items-start border-b border-instrument-steel/10 pb-3">
-                <div>
-                  <h2 className="text-xs font-mono font-bold text-circuit-amber tracking-wider uppercase">
-                    HALL TICKET
-                  </h2>
-                  <p className="text-[10px] font-mono text-instrument-steel uppercase mt-0.5">
-                    JEE PRACTICE SIMULATION
-                  </p>
-                </div>
-                <div className="text-right">
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 bg-blueprint-bg text-instrument-steel border border-instrument-steel/10 rounded">
-                    ADM-2026
-                  </span>
-                </div>
-              </div>
+      {formError && (
+        <div className="p-3.5 rounded-lg bg-red-950/50 border border-red-500/30 text-red-300 text-xs flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>{formError}</span>
+        </div>
+      )}
 
-              {/* Admit card fields */}
-              <div className="space-y-4">
-                <div>
-                  <label className="block text-[10px] font-mono font-bold text-instrument-steel uppercase tracking-wider">
-                    CANDIDATE NAME
-                  </label>
-                  <input
-                    type="text"
-                    value={candidateName}
-                    onChange={(e) => setCandidateName(e.target.value)}
-                    className="w-full text-base font-serif font-medium px-2 py-1 bg-blueprint-bg/40 border-b border-instrument-steel/30 text-chalk-white focus:border-circuit-amber outline-none transition duration-150 mt-1"
-                    placeholder="Enter candidate name"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[10px] font-mono font-bold text-instrument-steel uppercase tracking-wider">
-                    EXAM / PAPER TITLE
-                  </label>
-                  <input
-                    type="text"
-                    value={testName}
-                    onChange={(e) => setTestName(e.target.value)}
-                    className="w-full text-base font-serif font-medium px-2 py-1 bg-blueprint-bg/40 border-b border-instrument-steel/30 text-chalk-white focus:border-circuit-amber outline-none transition duration-150 mt-1"
-                    placeholder="e.g. JEE Full Mock Paper"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Perforated separator */}
-            <div className="border-t border-dashed border-instrument-steel/30 -mx-5 pt-4 mt-4" />
-
-            {/* Bottom Section: Ticket stub metadata */}
-            <div className="space-y-2 pt-1 font-mono text-[10px] text-instrument-steel leading-relaxed">
-              <div className="flex justify-between">
-                <span>ROLL NUMBER:</span>
-                <span className="text-chalk-white">2604-CBT-JEE</span>
-              </div>
-              <div className="flex justify-between">
-                <span>CENTER ID:</span>
-                <span className="text-chalk-white">BROWSER_SANDBOX</span>
-              </div>
-              <div className="flex justify-between">
-                <span>TICKET CODE:</span>
-                <span className="text-circuit-amber font-bold">{ticketId}</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Engraved plate style quote */}
-          <div className="bg-graphite/40 border border-instrument-steel/20 rounded-xl p-4 text-center relative overflow-hidden select-none">
-            {/* Little corner screws or accents to look like an engraved plate */}
-            <div className="absolute top-1.5 left-1.5 w-1 h-1 bg-instrument-steel/40 rounded-full" />
-            <div className="absolute top-1.5 right-1.5 w-1 h-1 bg-instrument-steel/40 rounded-full" />
-            <div className="absolute bottom-1.5 left-1.5 w-1 h-1 bg-instrument-steel/40 rounded-full" />
-            <div className="absolute bottom-1.5 right-1.5 w-1 h-1 bg-instrument-steel/40 rounded-full" />
-            
-            <p className="font-serif italic text-xs text-instrument-steel px-2 leading-relaxed">
-              "{selectedQuote.text}"
-            </p>
-            <p className="font-mono text-[9px] text-instrument-steel/70 mt-2 uppercase tracking-widest">
-              — {selectedQuote.author}
-            </p>
-          </div>
-
-          {/* Marking Scheme */}
-          <div className="bg-graphite rounded-xl border border-instrument-steel/20 p-5 shadow-sm space-y-4">
-            <h2 className="text-base font-serif font-bold text-chalk-white flex items-center gap-2">
-              <HelpCircle className="w-4 h-4 text-circuit-amber" />
-              Marking Scheme
-            </h2>
-
-            <div className="space-y-4">
+      {/* Main 2-Column Desktop Workspace */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Left Column (4 cols): Candidate & Exam Rules Configuration */}
+        <div className="lg:col-span-4 space-y-5">
+          {/* Candidate & Paper Details */}
+          <section className="bg-[#161B26] border border-white/10 rounded-xl p-5 space-y-4">
+            <h2 className="text-sm font-bold text-slate-100">Session Details</h2>
+            <div className="space-y-3">
               <div>
-                <label className="block text-[10px] font-mono font-bold text-instrument-steel uppercase tracking-wider mb-1.5">Select Preset</label>
-                <select
-                  value={preset}
-                  onChange={(e) => handlePresetChange(e.target.value as MarkingScheme['preset'])}
-                  className="w-full text-sm font-mono px-3 py-2 border border-instrument-steel/30 rounded bg-blueprint-bg text-chalk-white focus:border-circuit-amber outline-none transition duration-150 cursor-pointer"
-                >
-                  <option value="jee-main">JEE Main (Standard)</option>
-                  <option value="jee-advanced">Advanced (typical)</option>
-                  <option value="no-negative">No Negatives</option>
-                  <option value="custom">Custom (Fully Editable)</option>
-                </select>
+                <label htmlFor="candidate-name-input" className="block text-xs font-medium text-slate-400 mb-1">
+                  Candidate Name
+                </label>
+                <input
+                  id="candidate-name-input"
+                  type="text"
+                  value={candidateName}
+                  onChange={(e) => setCandidateName(e.target.value)}
+                  className="w-full px-3 py-2 text-sm rounded-lg bg-[#0E1117] border border-white/10 text-slate-100 focus:border-[#89B4FA] outline-none"
+                  placeholder="Enter your name"
+                />
               </div>
+              <div>
+                <label htmlFor="paper-title-input" className="block text-xs font-medium text-slate-400 mb-1">
+                  Test Title
+                </label>
+                <input
+                  id="paper-title-input"
+                  type="text"
+                  value={testName}
+                  onChange={(e) => setTestName(e.target.value)}
+                  className="w-full px-3 py-2 text-sm rounded-lg bg-[#0E1117] border border-white/10 text-slate-100 focus:border-[#89B4FA] outline-none"
+                  placeholder="e.g. JEE Main Part Test 01"
+                />
+              </div>
+            </div>
+          </section>
 
-              {/* MCQ Marking */}
-              <div className="border-t border-instrument-steel/10 pt-3.5 space-y-2">
-                <span className="text-xs font-mono font-bold text-chalk-white block">MCQ Single Choice</span>
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="block text-[9px] font-mono font-bold text-instrument-steel uppercase tracking-wider">Correct</label>
+          {/* Exam Preset & Marking Rules */}
+          <section className="bg-[#161B26] border border-white/10 rounded-xl p-5 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-bold text-slate-100">Exam Rules & Marking</h2>
+              <span className="text-xs font-mono text-slate-400 tabular-nums flex items-center gap-1">
+                <Clock className="w-3.5 h-3.5" />
+                {durationMinutes}m
+              </span>
+            </div>
+
+            {/* Exam Preset Segmented Selector */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 gap-1.5">
+              {PRESET_ORDER.map((key) => {
+                const active = examPreset === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => applyPreset(key)}
+                    className={`px-3 py-2 rounded-lg text-xs font-semibold text-left transition-colors cursor-pointer whitespace-nowrap truncate ${
+                      active
+                        ? 'bg-[#89B4FA] text-slate-950'
+                        : 'bg-[#0E1117] text-slate-300 border border-white/5 hover:border-white/15 hover:text-white'
+                    }`}
+                  >
+                    {EXAM_PRESETS[key].shortLabel}
+                  </button>
+                );
+              })}
+            </div>
+
+            <p className="text-xs text-slate-400 leading-relaxed">
+              {EXAM_PRESETS[examPreset].tagline}
+            </p>
+
+            {/* Editable Numeric Controls */}
+            <div className="space-y-3 pt-2 border-t border-white/10">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="duration-input" className="block text-[11px] font-medium text-slate-400 mb-1">
+                    Duration (Minutes)
+                  </label>
+                  <input
+                    id="duration-input"
+                    type="number"
+                    min={5}
+                    max={360}
+                    value={durationMinutes}
+                    onChange={(e) => setDurationMinutes(Number(e.target.value))}
+                    className="w-full px-3 py-1.5 text-xs font-mono tabular-nums rounded-lg bg-[#0E1117] border border-white/10 text-slate-100 focus:border-[#89B4FA] outline-none"
+                  />
+                </div>
+                <div className="flex flex-col justify-end pb-1">
+                  <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
                     <input
-                      type="number"
-                      value={mcqPos}
-                      onChange={(e) => { setMcqPos(Number(e.target.value)); setPreset('custom'); }}
-                      className="w-full text-xs font-mono px-2.5 py-1.5 border border-instrument-steel/30 bg-blueprint-bg text-chalk-white rounded focus:border-circuit-amber outline-none transition duration-150"
+                      type="checkbox"
+                      checked={hasBonusSection}
+                      onChange={(e) => setHasBonusSection(e.target.checked)}
+                      className="rounded border-white/20 bg-[#0E1117]"
                     />
-                  </div>
-                  <div>
-                    <label className="block text-[9px] font-mono font-bold text-instrument-steel uppercase tracking-wider">Deducted per wrong answer</label>
-                    <input
-                      type="number"
-                      value={mcqNeg}
-                      onChange={(e) => { 
-                        const val = Number(e.target.value); 
-                        setMcqNeg(val === 0 ? 0 : -Math.abs(val)); 
-                        setPreset('custom'); 
-                      }}
-                      className="w-full text-xs font-mono px-2.5 py-1.5 border border-instrument-steel/30 bg-blueprint-bg text-chalk-white rounded focus:border-circuit-amber outline-none transition duration-150"
-                    />
-                  </div>
+                    Bonus Section (BITSAT)
+                  </label>
                 </div>
               </div>
 
-              {/* Numerical Marking */}
-              <div className="border-t border-instrument-steel/10 pt-3.5 space-y-2">
-                <div className="flex justify-between items-center">
-                  <span className="text-xs font-mono font-bold text-chalk-white">Numerical (NAT)</span>
-                  <label className="flex items-center gap-1.5 cursor-pointer select-none">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] text-slate-400 mb-1">MCQ Correct (+)</label>
+                  <input
+                    type="number"
+                    value={mcqPos}
+                    onChange={(e) => {
+                      setMcqPos(Number(e.target.value));
+                      setExamPreset('custom');
+                    }}
+                    className="w-full px-3 py-1.5 text-xs font-mono tabular-nums rounded-lg bg-[#0E1117] border border-white/10 text-emerald-400 outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-400 mb-1">MCQ Wrong (−)</label>
+                  <input
+                    type="number"
+                    value={mcqNeg}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      setMcqNeg(v === 0 ? 0 : -Math.abs(v));
+                      setExamPreset('custom');
+                    }}
+                    className="w-full px-3 py-1.5 text-xs font-mono tabular-nums rounded-lg bg-[#0E1117] border border-white/10 text-rose-400 outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-medium text-slate-400">Numerical (NAT)</span>
+                  <label className="flex items-center gap-1.5 text-[11px] text-slate-400 cursor-pointer select-none">
                     <input
                       type="checkbox"
                       checked={numNoNeg}
-                      onChange={(e) => { setNumNoNeg(e.target.checked); setPreset('custom'); }}
-                      className="w-3.5 h-3.5 rounded border-instrument-steel/40 text-circuit-amber bg-blueprint-bg focus:ring-circuit-amber"
+                      onChange={(e) => {
+                        setNumNoNeg(e.target.checked);
+                        if (e.target.checked) setNumNeg(0);
+                      }}
+                      className="rounded border-white/20 bg-[#0E1117]"
                     />
-                    <span className="text-[10px] font-mono text-instrument-steel uppercase tracking-wider">No Neg</span>
+                    No Negative
                   </label>
                 </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="block text-[9px] font-mono font-bold text-instrument-steel uppercase tracking-wider">Correct</label>
-                    <input
-                      type="number"
-                      value={numPos}
-                      onChange={(e) => { setNumPos(Number(e.target.value)); setPreset('custom'); }}
-                      className="w-full text-xs font-mono px-2.5 py-1.5 border border-instrument-steel/30 bg-blueprint-bg text-chalk-white rounded focus:border-circuit-amber outline-none transition duration-150"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[9px] font-mono font-bold text-instrument-steel uppercase tracking-wider">Deducted per wrong answer</label>
-                    <input
-                      type="number"
-                      value={numNeg}
-                      disabled={numNoNeg}
-                      onChange={(e) => { 
-                        const val = Number(e.target.value); 
-                        setNumNeg(val === 0 ? 0 : -Math.abs(val)); 
-                        setPreset('custom'); 
-                      }}
-                      className="w-full text-xs font-mono px-2.5 py-1.5 border border-instrument-steel/30 bg-blueprint-bg text-chalk-white rounded focus:border-circuit-amber outline-none transition duration-150 disabled:bg-blueprint-bg/20 disabled:text-instrument-steel/40"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Subjective Scheme */}
-              <div className="border-t border-instrument-steel/10 pt-3.5 space-y-2">
-                <span className="text-xs font-mono font-bold text-chalk-white block">Subjective (Self-Marked)</span>
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="block text-[9px] font-mono font-bold text-instrument-steel uppercase tracking-wider">Correct</label>
-                    <input
-                      type="number"
-                      value={subPos}
-                      onChange={(e) => { setSubPos(Number(e.target.value)); setPreset('custom'); }}
-                      className="w-full text-xs font-mono px-2.5 py-1.5 border border-instrument-steel/30 bg-blueprint-bg text-chalk-white rounded focus:border-circuit-amber outline-none transition duration-150"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[9px] font-mono font-bold text-instrument-steel uppercase tracking-wider">Deducted per wrong answer</label>
-                    <input
-                      type="number"
-                      value={subNeg}
-                      onChange={(e) => { 
-                        const val = Number(e.target.value); 
-                        setSubNeg(val === 0 ? 0 : -Math.abs(val)); 
-                        setPreset('custom'); 
-                      }}
-                      className="w-full text-xs font-mono px-2.5 py-1.5 border border-instrument-steel/30 bg-blueprint-bg text-chalk-white rounded focus:border-circuit-amber outline-none transition duration-150"
-                    />
-                  </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <input
+                    type="number"
+                    aria-label="Numerical positive marks"
+                    value={numPos}
+                    onChange={(e) => {
+                      setNumPos(Number(e.target.value));
+                      setExamPreset('custom');
+                    }}
+                    className="w-full px-3 py-1.5 text-xs font-mono tabular-nums rounded-lg bg-[#0E1117] border border-white/10 text-emerald-400 outline-none"
+                  />
+                  <input
+                    type="number"
+                    aria-label="Numerical negative marks"
+                    value={numNoNeg ? 0 : numNeg}
+                    disabled={numNoNeg}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      setNumNeg(v === 0 ? 0 : -Math.abs(v));
+                      setExamPreset('custom');
+                    }}
+                    className="w-full px-3 py-1.5 text-xs font-mono tabular-nums rounded-lg bg-[#0E1117] border border-white/10 text-rose-400 outline-none disabled:opacity-40"
+                  />
                 </div>
               </div>
             </div>
-          </div>
+          </section>
         </div>
 
-        {/* Content Portal Column (Right) */}
-        <div className="lg:col-span-2 space-y-6">
-          <div className="bg-graphite rounded-xl border border-instrument-steel/20 shadow-sm overflow-hidden flex flex-col min-h-[500px] lg:h-[520px]">
-            {/* Tabs */}
-            <div className="flex flex-col sm:flex-row border-b border-instrument-steel/20 bg-blueprint-bg/50">
-              <button
-                onClick={() => setActiveTab('upload')}
-                className={`flex-1 py-3 px-2 sm:py-3.5 sm:px-4 text-[10px] sm:text-xs font-mono font-bold flex items-center justify-center gap-1.5 border-b-2 sm:border-b-2 transition duration-150 cursor-pointer ${
-                  activeTab === 'upload'
-                    ? 'border-circuit-amber text-circuit-amber bg-graphite'
-                    : 'border-transparent text-instrument-steel hover:text-chalk-white hover:bg-graphite/40'
-                }`}
-              >
-                <Upload className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                <span>UPLOAD .TEX / .LATEX</span>
-              </button>
-              <button
-                onClick={() => setActiveTab('paste')}
-                className={`flex-1 py-3 px-2 sm:py-3.5 sm:px-4 text-[10px] sm:text-xs font-mono font-bold flex items-center justify-center gap-1.5 border-b-2 sm:border-b-2 transition duration-150 cursor-pointer ${
-                  activeTab === 'paste'
-                    ? 'border-circuit-amber text-circuit-amber bg-graphite'
-                    : 'border-transparent text-instrument-steel hover:text-chalk-white hover:bg-graphite/40'
-                }`}
-              >
-                <FileCode className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                <span>PASTE TEX CODE</span>
-              </button>
-              <button
-                onClick={() => setActiveTab('existing')}
-                className={`flex-1 py-3 px-2 sm:py-3.5 sm:px-4 text-[10px] sm:text-xs font-mono font-bold flex items-center justify-center gap-1.5 border-b-2 sm:border-b-2 transition duration-150 cursor-pointer ${
-                  activeTab === 'existing'
-                    ? 'border-circuit-amber text-circuit-amber bg-graphite'
-                    : 'border-transparent text-instrument-steel hover:text-chalk-white hover:bg-graphite/40'
-                }`}
-              >
-                <BookOpen className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                <span>AVAILABLE TESTS ({existingTests.length})</span>
-              </button>
-            </div>
+        {/* Right Column (8 cols): Test Library & Strict LaTeX Compiler */}
+        <div className="lg:col-span-8 bg-[#161B26] border border-white/10 rounded-xl overflow-hidden flex flex-col min-h-[540px]">
+          {/* Tabs */}
+          <div className="flex border-b border-white/10 bg-[#11151E]" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'existing'}
+              onClick={() => setActiveTab('existing')}
+              className={`flex-1 py-3.5 px-4 text-xs font-semibold flex items-center justify-center gap-2 border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
+                activeTab === 'existing'
+                  ? 'border-[#89B4FA] text-white bg-[#161B26]'
+                  : 'border-transparent text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <BookOpen className="w-4 h-4" />
+              Saved Tests ({existingTests.length})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'upload'}
+              onClick={() => setActiveTab('upload')}
+              className={`flex-1 py-3.5 px-4 text-xs font-semibold flex items-center justify-center gap-2 border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
+                activeTab === 'upload'
+                  ? 'border-[#89B4FA] text-white bg-[#161B26]'
+                  : 'border-transparent text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <Upload className="w-4 h-4" />
+              Upload .tex File
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'paste'}
+              onClick={() => setActiveTab('paste')}
+              className={`flex-1 py-3.5 px-4 text-xs font-semibold flex items-center justify-center gap-2 border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
+                activeTab === 'paste'
+                  ? 'border-[#89B4FA] text-white bg-[#161B26]'
+                  : 'border-transparent text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <FileCode2 className="w-4 h-4" />
+              Paste & Validate LaTeX
+            </button>
+          </div>
 
-            {/* Tab Panels */}
-            <div className="p-4 sm:p-6 flex-1 overflow-y-auto">
-              {activeTab === 'upload' && (
-                <div className="space-y-6 h-full flex flex-col justify-center">
-                  <div
-                    onDragEnter={handleDrag}
-                    onDragOver={handleDrag}
-                    onDragLeave={handleDrag}
-                    onDrop={handleDrop}
-                    onClick={() => fileInputRef.current?.click()}
-                    className={`border-2 border-dashed rounded-xl p-8 text-center cursor-pointer transition duration-150 flex flex-col items-center justify-center flex-1 ${
-                      isDragActive
-                        ? 'border-circuit-amber bg-blueprint-bg/40'
-                        : 'border-instrument-steel/20 hover:border-circuit-amber/60 hover:bg-blueprint-bg/20'
-                    }`}
-                  >
-                    <input
-                      type="file"
-                      ref={fileInputRef}
-                      onChange={handleFileChange}
-                      accept=".tex,.latex"
-                      className="hidden"
-                    />
-                    <div className="p-4 bg-blueprint-bg text-circuit-amber border border-instrument-steel/20 rounded-full mb-3">
-                      <Upload className="w-8 h-8" />
-                    </div>
-                    <p className="text-sm font-serif font-bold text-chalk-white mb-1">
-                      Drag & Drop your JEE .tex or .latex paper here
-                    </p>
-                    <p className="text-xs text-instrument-steel max-w-sm">
-                      Supports LaTeX tag-schemas containing quizquestion, maths structures, and answers.
-                    </p>
-                    <span className="mt-4 px-4 py-2 bg-circuit-amber hover:bg-circuit-amber/90 text-blueprint-bg font-mono font-bold text-xs rounded transition duration-150 shadow-sm">
-                      SELECT TEX / LATEX FILE
-                    </span>
+          {/* Tab Body */}
+          <div className="p-6 flex-1 flex flex-col gap-4 overflow-y-auto">
+            {activeTab === 'existing' && (
+              <div className="space-y-3">
+                {existingTests.length === 0 ? (
+                  <div className="py-16 text-center space-y-3 text-slate-400">
+                    <BookOpen className="w-10 h-10 mx-auto text-slate-600" />
+                    <p className="text-sm font-semibold text-slate-300">No saved tests in IndexedDB yet</p>
+                    <p className="text-xs">Upload a .tex paper or paste LaTeX generated from a test PDF.</p>
                   </div>
+                ) : (
+                  existingTests.map((t) => {
+                    const subjCounts: Record<string, number> = {};
+                    for (const q of t.questions) {
+                      subjCounts[q.subject] = (subjCounts[q.subject] || 0) + 1;
+                    }
+                    const subjSummary = Object.entries(subjCounts)
+                      .map(([k, v]) => `${k} ${v}`)
+                      .join(' · ');
 
-                  <div className="text-center">
-                    <span className="text-[9px] font-mono tracking-widest text-instrument-steel block mb-2 uppercase">— OR PLAY IMMEDIATELY —</span>
-                    <button
-                      onClick={loadSample}
-                      className="inline-flex items-center gap-1.5 px-5 py-2.5 bg-graphite border border-circuit-amber text-circuit-amber hover:bg-circuit-amber hover:text-blueprint-bg rounded font-mono text-xs font-bold transition duration-150 cursor-pointer shadow-md"
-                    >
-                      <Sparkles className="w-4 h-4" />
-                      LOAD SAMPLE PRACTICE MOCK
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {activeTab === 'paste' && (
-                <div className="space-y-4 h-full flex flex-col">
-                  <textarea
-                    value={pasteContent}
-                    onChange={(e) => {
-                      setPasteContent(e.target.value);
-                      processContent(e.target.value);
-                    }}
-                    className="w-full flex-1 border border-instrument-steel/20 bg-blueprint-bg text-chalk-white rounded-lg p-3 font-mono text-xs focus:border-circuit-amber outline-none resize-none transition duration-150"
-                    placeholder={`% Paste your custom quiz questions in LaTeX here...
-\\begin{quizquestion}{Q1}
-  \\subject{Physics}
-  \\topic{Mechanics}
-  \\answertype{mcq}
-  \\marks{4}
-  
-  What is the dimensions of force?
-  
-  \\option{$[M^1L^1T^{-2}]$}
-  \\option{$[M^1L^2T^{-2}]$}
-  \\option{$[M^1L^1T^{-1}]$}
-  \\option{$[M^2L^1T^{-2}]$}
-  
-  \\correctoption{$[M^1L^1T^{-2}]$}
-\\end{quizquestion}`}
-                  />
-                  <div className="flex justify-between items-center pt-2">
-                    <button
-                      onClick={loadSample}
-                      className="text-xs text-circuit-amber hover:underline font-mono font-semibold"
-                    >
-                      Load sample LaTeX template
-                    </button>
-                    <button
-                      onClick={() => processContent(pasteContent)}
-                      className="px-4 py-1.5 bg-blueprint-bg border border-instrument-steel/30 hover:border-circuit-amber text-chalk-white hover:text-circuit-amber text-xs font-mono font-semibold rounded transition duration-150"
-                    >
-                      Parse Input Now
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {activeTab === 'existing' && (
-                <div className="space-y-3 h-full">
-                  {existingTests.length === 0 ? (
-                    <div className="text-center py-12 text-instrument-steel flex flex-col items-center justify-center h-full">
-                      <BookOpen className="w-12 h-12 text-instrument-steel/30 mb-2" />
-                      <p className="text-sm font-serif">No imported tests found in your database.</p>
-                      <p className="text-xs text-instrument-steel/60 font-mono mt-1">Import or paste a paper to get started.</p>
-                    </div>
-                  ) : (
-                    <div className="space-y-3 h-full">
-                      {existingTests.map((test) => (
-                        <div
-                          key={test.id}
-                          className="flex items-center justify-between p-4 bg-blueprint-bg/40 border border-instrument-steel/20 rounded-lg hover:border-circuit-amber/50 transition duration-150"
-                        >
-                          <div>
-                            <p className="font-serif font-bold text-chalk-white text-sm">{test.name}</p>
-                            <p className="font-mono text-[10px] text-instrument-steel mt-1">
-                              {test.questions.length} questions • Created {new Date(test.createdAt).toLocaleDateString()}
-                            </p>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <button
-                              onClick={() => handleStartExistingExam(test)}
-                              className="px-3 py-1.5 bg-circuit-amber hover:bg-circuit-amber/90 text-blueprint-bg text-xs font-mono font-bold rounded shadow transition duration-150 cursor-pointer"
-                            >
-                              Launch Exam
-                            </button>
-                            <button
-                              onClick={() => onDeleteTest(test.id)}
-                              className="px-3 py-1.5 border border-instrument-steel/30 hover:border-red-500/50 text-instrument-steel hover:text-red-400 hover:bg-red-950/20 text-xs font-mono font-bold rounded transition duration-150 cursor-pointer"
-                            >
-                              Delete
-                            </button>
+                    return (
+                      <div
+                        key={t.id}
+                        className="p-4 rounded-xl bg-[#1B212E] border border-white/10 hover:border-white/20 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                      >
+                        <div className="space-y-1 min-w-0">
+                          <p className="text-sm font-bold text-slate-100 truncate">{t.name}</p>
+                          <div className="text-xs text-slate-400 flex flex-wrap items-center gap-2 font-mono tabular-nums">
+                            <span>{t.examConfig?.examLabel || 'JEE Main 2027'}</span>
+                            <span aria-hidden="true">·</span>
+                            <span>{t.questions.length} Qs</span>
+                            <span aria-hidden="true">·</span>
+                            <span>{t.examConfig?.durationMinutes || 180} min</span>
+                            <span aria-hidden="true">·</span>
+                            <span className="text-slate-500 font-sans">{subjSummary}</span>
                           </div>
                         </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-
-            {/* Parser Results / Actions Bar */}
-            <div className="p-4 bg-blueprint-bg border-t border-instrument-steel/20 flex flex-col sm:flex-row gap-4 justify-between sm:items-center">
-              <div className="min-w-0 flex-1">
-                {successInfo && (
-                  <div className="flex items-center gap-1.5 text-formula-green font-medium text-xs font-mono">
-                    <CheckCircle className="w-4 h-4 flex-shrink-0" />
-                    <span className="truncate">{successInfo}</span>
-                  </div>
-                )}
-                {errors.length > 0 && (
-                  <div className="flex items-start gap-1.5 text-red-400 text-xs font-mono">
-                    <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />
-                    <div className="max-w-md max-h-16 overflow-y-auto text-red-300">
-                      {errors[0]} {errors.length > 1 && `(+${errors.length - 1} more errors)`}
-                    </div>
-                  </div>
-                )}
-                {!successInfo && errors.length === 0 && (
-                  <span className="text-xs font-mono text-instrument-steel">Ready to load test.</span>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleLaunchSavedTest(t)}
+                            className="px-4 py-2 rounded-lg bg-[#89B4FA] hover:bg-[#74a5f8] text-slate-950 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                          >
+                            <Play className="w-3.5 h-3.5 fill-current" />
+                            Launch CBT
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onDeleteTest(t.id)}
+                            aria-label={`Delete test ${t.name}`}
+                            className="p-2 rounded-lg border border-white/10 text-slate-400 hover:text-rose-400 hover:border-rose-500/40 transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
                 )}
               </div>
+            )}
 
-              {activeTab !== 'existing' && (
-                <button
-                  disabled={parsedQuestionsCount === 0}
-                  onClick={handleStartExam}
-                  className={`w-full sm:w-auto px-6 py-2.5 rounded text-sm font-mono font-bold select-none transition duration-150 text-center ${
-                    parsedQuestionsCount > 0
-                      ? 'bg-circuit-amber hover:bg-circuit-amber/90 text-blueprint-bg cursor-pointer hover:shadow-md'
-                      : 'bg-graphite text-instrument-steel/40 border border-instrument-steel/10 cursor-not-allowed'
+            {activeTab === 'upload' && (
+              <div className="flex-1 flex flex-col justify-center gap-4">
+                <div
+                  onDragEnter={handleDrag}
+                  onDragOver={handleDrag}
+                  onDragLeave={handleDrag}
+                  onDrop={handleDrop}
+                  onClick={() => fileInputRef.current?.click()}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') fileInputRef.current?.click();
+                  }}
+                  className={`flex-1 min-h-[260px] border-2 border-dashed rounded-xl p-8 flex flex-col items-center justify-center text-center cursor-pointer transition-colors ${
+                    isDragActive
+                      ? 'border-[#89B4FA] bg-[#89B4FA]/10'
+                      : 'border-white/15 hover:border-[#89B4FA]/60 bg-[#0E1117]/60'
                   }`}
                 >
-                  START EMULATED CBT
-                </button>
-              )}
-            </div>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".tex,.latex,.txt"
+                    onChange={(e) => {
+                      if (e.target.files?.[0]) handleFileLoad(e.target.files[0]);
+                    }}
+                    className="hidden"
+                  />
+                  <div className="w-12 h-12 rounded-xl bg-[#1B212E] text-[#89B4FA] flex items-center justify-center mb-3">
+                    <Upload className="w-6 h-6" />
+                  </div>
+                  <p className="text-sm font-bold text-slate-100">Drop a .tex or .latex test file here</p>
+                  <p className="text-xs text-slate-400 mt-1 max-w-md">
+                    Automatically parses exam configuration headers, nested math, MCQs, numericals, and runs pre-test KaTeX validation.
+                  </p>
+                  <span className="mt-4 px-4 py-2 rounded-lg bg-[#89B4FA] text-slate-950 text-xs font-bold">
+                    Select File
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between text-xs text-slate-400 pt-1">
+                  <span>Need to convert a coaching PDF to LaTeX?</span>
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => onOpenPromptGenerator(examPreset)}
+                      className="text-[#5EEAD4] hover:underline font-semibold cursor-pointer"
+                    >
+                      Open PDF → LaTeX Prompt
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleLoadSampleIntoEditor}
+                      className="text-[#89B4FA] hover:underline font-semibold cursor-pointer"
+                    >
+                      Load Sample Paper
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'paste' && (
+              <div className="flex-1 flex flex-col gap-3">
+                <div className="flex items-center justify-between">
+                  <label htmlFor="latex-paste-editor" className="text-xs font-medium text-slate-400">
+                    LaTeX Source (validated strictly before launch)
+                  </label>
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={handleLoadSampleIntoEditor}
+                      className="text-xs text-[#89B4FA] hover:underline font-semibold cursor-pointer"
+                    >
+                      Load Sample Paper
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => runStrictParse(pasteContent)}
+                      className="px-3 py-1 rounded-md bg-[#1B212E] hover:bg-[#232A3A] border border-white/10 text-xs font-semibold text-slate-200 cursor-pointer"
+                    >
+                      Validate Now
+                    </button>
+                  </div>
+                </div>
+                <textarea
+                  id="latex-paste-editor"
+                  value={pasteContent}
+                  onChange={(e) => handlePasteChange(e.target.value)}
+                  className="w-full flex-1 min-h-[240px] rounded-lg bg-[#0E1117] border border-white/10 p-3.5 font-mono text-xs text-slate-200 focus:border-[#89B4FA] outline-none resize-y leading-relaxed"
+                  placeholder={`% Paste LaTeX generated from your test PDF here...
+\\begin{examconfig}
+\\title{JEE Main Mock 01}
+\\examtype{jee-main}
+\\duration{180}
+\\end{examconfig}
+
+\\begin{quizquestion}{Q1}
+\\subject{Physics}
+\\topic{Electrostatics}
+\\answertype{mcq}
+\\difficulty{easy}
+Find the SI unit of electric flux.
+\\option{$\\text{N}\\cdot\\text{m}/\\text{C}$}
+\\correctoption{$\\text{N}\\cdot\\text{m}^2/\\text{C}$}
+\\option{$\\text{V}/\\text{m}$}
+\\option{$\\text{J}/\\text{C}$}
+\\end{quizquestion}`}
+                />
+              </div>
+            )}
+
+            {/* Pre-Test Compiler Diagnostics Panel */}
+            {activeTab !== 'existing' && parseResult && (
+              <div className="rounded-xl border border-white/10 bg-[#0E1117] p-4 space-y-3" data-testid="validation-panel">
+                {headerAutoDetected && (
+                  <p className="text-xs text-[#5EEAD4] font-medium">{headerAutoDetected}</p>
+                )}
+
+                {parseResult.errors.length === 0 && parseResult.questions.length > 0 ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-2 text-emerald-400 font-semibold">
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                      <span>
+                        Validated {parseResult.summary.totalQuestions} questions ({parseResult.summary.mcqCount} MCQ, {parseResult.summary.numericalCount} Numerical
+                        {parseResult.summary.bonusCount > 0 ? `, ${parseResult.summary.bonusCount} Bonus` : ''})
+                      </span>
+                    </div>
+                    <span className="font-mono text-slate-400">
+                      {Object.entries(parseResult.summary.subjects)
+                        .map(([s, c]) => `${s}: ${c}`)
+                        .join(' · ')}
+                    </span>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-2 text-rose-400 text-xs font-bold">
+                      <AlertCircle className="w-4 h-4 shrink-0" />
+                      <span>
+                        Pre-Test Validation Blocked Launch ({parseResult.errors.length} error{parseResult.errors.length === 1 ? '' : 's'})
+                      </span>
+                    </div>
+                    <ul className="space-y-1.5 max-h-36 overflow-y-auto pr-1 text-xs font-mono">
+                      {parseResult.issues
+                        .filter((i) => i.severity === 'error')
+                        .map((issue, idx) => (
+                          <li key={idx} className="text-rose-300 bg-rose-950/30 border border-rose-500/20 rounded-md px-3 py-1.5">
+                            <span>{issue.message}</span>
+                            {issue.hint && <span className="block text-[11px] text-slate-400 mt-0.5 font-sans">Hint: {issue.hint}</span>}
+                          </li>
+                        ))}
+                    </ul>
+                  </div>
+                )}
+
+                {parseResult.warnings.length > 0 && (
+                  <div className="space-y-1.5 pt-2 border-t border-white/10">
+                    <div className="flex items-center gap-1.5 text-amber-400 text-xs font-semibold">
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                      <span>{parseResult.warnings.length} Warning(s)</span>
+                    </div>
+                    <ul className="space-y-1 max-h-24 overflow-y-auto text-[11px] font-mono text-amber-300/90">
+                      {parseResult.warnings.map((w, idx) => (
+                        <li key={idx}>• {w}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
+
+          {/* Bottom Launch Bar for Upload / Paste */}
+          {activeTab !== 'existing' && (
+            <div className="px-6 py-4 bg-[#11151E] border-t border-white/10 flex items-center justify-between gap-4">
+              <span className="text-xs text-slate-400">
+                {canLaunchParsed
+                  ? 'All checks passed. Ready to launch CBT simulation.'
+                  : 'Provide valid LaTeX with zero errors to enable launch.'}
+              </span>
+              <button
+                type="button"
+                disabled={!canLaunchParsed}
+                onClick={handleLaunchParsedTest}
+                className={`px-5 py-2.5 rounded-lg text-xs font-bold flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 ${
+                  canLaunchParsed
+                    ? 'bg-[#89B4FA] hover:bg-[#74a5f8] text-slate-950 cursor-pointer'
+                    : 'bg-[#1B212E] text-slate-500 cursor-not-allowed'
+                }`}
+              >
+                <Play className="w-3.5 h-3.5 fill-current" />
+                Launch Exam Simulation
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </div>

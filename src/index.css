@@ -1,32 +1,67 @@
-@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&family=IBM+Plex+Sans:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&family=IBM+Plex+Serif:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
 @import "tailwindcss";
 
 @theme {
-  --font-serif: "IBM Plex Serif", Georgia, serif;
-  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
 
-  --color-blueprint-bg: #0D1B2A;
-  --color-graphite: #1B2733;
-  --color-chalk-white: #EDEFF2;
-  --color-instrument-steel: #7C8B99;
-  --color-circuit-amber: #F2A93B;
-  --color-formula-green: #4C9A6A;
+  --color-canvas: #0E1117;
+  --color-rail: #11151E;
+  --color-surface: #161B26;
+  --color-card: #1B212E;
+  --color-card-hover: #212838;
+  --color-hairline: rgba(255, 255, 255, 0.08);
+  --color-ink: #F1F5F9;
+  --color-muted: #94A3B8;
+  --color-accent-blue: #89B4FA;
+  --color-accent-teal: #5EEAD4;
+  --color-accent-emerald: #34D399;
+  --color-accent-amber: #FB923C;
+  --color-accent-rose: #F87171;
 }
 
-body {
-  font-family: var(--font-sans);
-  background-color: var(--color-blueprint-bg);
-  color: var(--color-chalk-white);
-}
+@layer base {
+  html,
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
 
-/* Custom styles for keyframe or animation in dial meter */
-@keyframes sweep {
-  from {
-    stroke-dashoffset: 251.2;
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
   }
 }
 
-.animate-sweep {
-  animation: sweep 1.5s cubic-bezier(0.1, 0.8, 0.2, 1) forwards;
+/* Crisp thin scrollbars for desktop workspace panels */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.22);
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.4);
+}
+
+/* KaTeX alignment polish */
+.katex-display {
+  margin: 0.75rem 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.25rem 0;
+}
+
+.katex {
+  font-size: 1.05em;
 }
