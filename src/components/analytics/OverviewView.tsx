@@ -70,7 +70,13 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       {/* Row 1: Asymmetric Hero Row (Overall Score + Potential Percentile / Exam Projection) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Left: Overall Score Card */}
-        <div className="lg:col-span-5 bg-[#1B212E] border border-white/[0.08] rounded-xl p-6 flex flex-col justify-between relative overflow-hidden">
+        <div className="lg:col-span-5 bg-gradient-to-b from-[#1C2333] to-[#161C29] border border-white/[0.09] rounded-2xl p-6 flex flex-col justify-between relative overflow-hidden shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
+          {/* Subtle vertical blue accent rail matching Quizrr visual signature */}
+          <div
+            aria-hidden="true"
+            className="absolute left-0 top-14 h-16 w-[3px] rounded-r-full bg-gradient-to-b from-[#89B4FA] to-[#60A5FA]/40"
+          />
+
           <div className="flex items-start justify-between gap-3">
             <div>
               <span className="text-sm font-semibold text-slate-200 tracking-tight">
@@ -89,20 +95,22 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               </div>
             </div>
             <div className="text-right text-[11px] font-mono text-slate-400 leading-tight">
-              <div className="font-semibold text-slate-300">{analytics.examLabel}</div>
-              <div className="mt-0.5 tabular-nums">{analytics.scorePercentage.toFixed(1)}% score</div>
+              <div className="font-semibold text-slate-200">{analytics.examLabel}</div>
+              <div className="mt-0.5 tabular-nums text-slate-400">
+                {analytics.scorePercentage.toFixed(1)}% score
+              </div>
             </div>
           </div>
 
           {/* Inline Subject Mini-Scores (matching Quizrr Math / Phy / Chem layout) */}
-          <div className="mt-7 pt-4 border-t border-white/[0.06] grid grid-cols-3 gap-4">
+          <div className="mt-7 pt-4 border-t border-white/[0.07] grid grid-cols-3 gap-4">
             {orderedSubjects.slice(0, 3).map((sub) => {
               const style = getSubjectColor(sub.subject);
               return (
                 <div key={sub.subject} className="min-w-0">
                   <div className="text-xs text-slate-400 truncate">{style.short}</div>
                   <div className="mt-1 flex items-baseline gap-0.5 tabular-nums">
-                    <span className={`text-xl font-bold ${style.text}`}>{sub.score}</span>
+                    <span className={`text-xl font-extrabold ${style.text}`}>{sub.score}</span>
                     <span className="text-xs text-slate-500">/{sub.maxScore}</span>
                   </div>
                 </div>
@@ -111,19 +119,19 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           </div>
         </div>
 
-        {/* Right: Potential Percentile Hero Card (Emerald-Teal Gradient) */}
+        {/* Right: Potential Percentile Hero Card (Emerald-Teal Gradient + Radial Sheen) */}
         <div
-          className="lg:col-span-7 rounded-xl p-6 border border-[#5EEAD4]/20 relative overflow-hidden flex flex-col justify-between"
+          className="lg:col-span-7 rounded-2xl p-6 border border-[#5EEAD4]/25 relative overflow-hidden flex flex-col justify-between shadow-[inset_0_1px_0_rgba(94,234,212,0.18)]"
           style={{
             background:
-              'linear-gradient(125deg, #0D1E26 0%, #0E3138 55%, #165B5B 100%)',
+              'radial-gradient(circle at 88% 12%, rgba(45, 212, 191, 0.28) 0%, transparent 52%), linear-gradient(125deg, #0B1922 0%, #0E2F36 52%, #135456 100%)',
           }}
         >
           {/* Decorative subtle % watermark matching screenshot */}
           <svg
             aria-hidden="true"
             viewBox="0 0 120 120"
-            className="pointer-events-none select-none absolute -right-4 -top-4 w-44 h-44 text-[#5EEAD4]/[0.14]"
+            className="pointer-events-none select-none absolute -right-4 -top-4 w-44 h-44 text-[#5EEAD4]/[0.16]"
             fill="none"
             stroke="currentColor"
             strokeWidth="5"
@@ -169,7 +177,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 : nonJee?.subtext}
             </p>
             {isJee && jee && (
-              <span className="text-[11px] font-mono text-[#5EEAD4]/90 whitespace-nowrap">
+              <span className="text-[11px] font-mono text-[#5EEAD4] whitespace-nowrap">
                 {jee.clearsGeneralCutoff ? 'Clears Gen Adv Cutoff (93.41%)' : 'Below Gen Adv Cutoff (93.41%)'}
               </span>
             )}
@@ -177,13 +185,15 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         </div>
       </div>
 
-      {/* Row 2: 3x2 Core KPI Grid (Exact Quizrr Layout) */}
+      {/* Row 2: 3x2 Core KPI Grid (Exact Quizrr Layout with Elevated Depth) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {/* Card 1: Benchmark Rank / Exam Tier */}
-        <div className="bg-[#1B212E] border border-white/[0.08] rounded-xl p-5 flex flex-col justify-between min-h-[124px]">
+        <div className="bg-[#181F2C] border border-white/[0.08] hover:border-white/[0.15] rounded-2xl p-5 flex flex-col justify-between min-h-[126px] transition-colors shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
           <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-            <span className="flex items-center gap-1.5">
-              <Trophy className="w-3.5 h-3.5 text-indigo-400" />
+            <span className="flex items-center gap-2">
+              <span className="w-6 h-6 rounded-md bg-indigo-500/15 flex items-center justify-center">
+                <Trophy className="w-3.5 h-3.5 text-indigo-400" />
+              </span>
               {isJee ? '2026 BENCHMARK AIR' : nonJee?.secondaryRankLabel || 'BENCHMARK TIER'}
             </span>
             <span
@@ -201,15 +211,13 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             <div className="tabular-nums">
               {isJee && jee ? (
                 <>
-                  <span className="text-3xl font-extrabold text-white">
+                  <span className="text-3xl font-extrabold text-white tracking-tight">
                     {jee.estimatedAir.toLocaleString('en-IN')}
                   </span>
-                  <span className="text-xs text-slate-400 ml-1">
-                    /15.38L
-                  </span>
+                  <span className="text-xs text-slate-400 ml-1">/15.38L</span>
                 </>
               ) : (
-                <span className="text-2xl font-extrabold text-white">
+                <span className="text-2xl font-extrabold text-white tracking-tight">
                   {nonJee?.secondaryRankValue}
                 </span>
               )}
@@ -219,7 +227,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 type="button"
                 onClick={onOpenShiftMatrix}
                 data-testid="view-shift-matrix-btn"
-                className="px-3 py-1.5 rounded-lg bg-[#161B26] border border-white/10 hover:border-white/25 text-xs font-semibold text-slate-200 hover:text-white flex items-center gap-1 transition cursor-pointer whitespace-nowrap"
+                className="px-3 py-1.5 rounded-lg bg-[#111622] border border-white/10 hover:border-[#89B4FA]/40 text-xs font-semibold text-slate-200 hover:text-white flex items-center gap-1 transition cursor-pointer whitespace-nowrap"
               >
                 View <ChevronRight className="w-3.5 h-3.5" />
               </button>
@@ -228,34 +236,36 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         </div>
 
         {/* Card 2: QS Attempted */}
-        <div className="bg-[#1B212E] border border-white/[0.08] rounded-xl p-5 flex flex-col justify-between min-h-[124px]">
+        <div className="bg-[#181F2C] border border-white/[0.08] hover:border-white/[0.15] rounded-2xl p-5 flex flex-col justify-between min-h-[126px] transition-colors shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
           <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-            <span className="flex items-center gap-1.5">
-              <HelpCircle className="w-3.5 h-3.5 text-sky-400" />
+            <span className="flex items-center gap-2">
+              <span className="w-6 h-6 rounded-md bg-sky-500/15 flex items-center justify-center">
+                <HelpCircle className="w-3.5 h-3.5 text-sky-400" />
+              </span>
               QS ATTEMPTED
             </span>
-            <span className="text-xs font-mono text-slate-500 normal-case tabular-nums">
+            <span className="text-xs font-mono text-slate-400 normal-case tabular-nums">
               {analytics.correct}C · {analytics.incorrect}W
             </span>
           </div>
           <div className="mt-4 flex items-baseline justify-between tabular-nums">
             <div>
-              <span data-testid="overview-attempted" className="text-3xl font-extrabold text-white">
+              <span data-testid="overview-attempted" className="text-3xl font-extrabold text-white tracking-tight">
                 {analytics.attempted}
               </span>
               <span className="text-sm text-slate-400 ml-1">/{analytics.totalQuestions}</span>
             </div>
-            <span className="text-xs text-slate-400">
-              {analytics.unattempted} skipped
-            </span>
+            <span className="text-xs text-slate-400">{analytics.unattempted} skipped</span>
           </div>
         </div>
 
         {/* Card 3: Accuracy */}
-        <div className="bg-[#1B212E] border border-white/[0.08] rounded-xl p-5 flex flex-col justify-between min-h-[124px]">
+        <div className="bg-[#181F2C] border border-white/[0.08] hover:border-white/[0.15] rounded-2xl p-5 flex flex-col justify-between min-h-[126px] transition-colors shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
           <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-            <span className="flex items-center gap-1.5">
-              <Target className="w-3.5 h-3.5 text-violet-400" />
+            <span className="flex items-center gap-2">
+              <span className="w-6 h-6 rounded-md bg-violet-500/15 flex items-center justify-center">
+                <Target className="w-3.5 h-3.5 text-violet-400" />
+              </span>
               ACCURACY
             </span>
             {mode === 'comparative' && isJee && (
@@ -265,7 +275,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             )}
           </div>
           <div className="mt-4 flex items-baseline justify-between tabular-nums">
-            <span data-testid="overview-accuracy" className="text-3xl font-extrabold text-white">
+            <span data-testid="overview-accuracy" className="text-3xl font-extrabold text-white tracking-tight">
               {analytics.accuracy.toFixed(2)}%
             </span>
             <span className="text-xs text-slate-400">
@@ -275,34 +285,34 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         </div>
 
         {/* Card 4: Positive Score */}
-        <div className="bg-[#1B212E] border border-white/[0.08] rounded-xl p-5 flex flex-col justify-between min-h-[124px]">
+        <div className="bg-[#181F2C] border border-white/[0.08] hover:border-white/[0.15] rounded-2xl p-5 flex flex-col justify-between min-h-[126px] transition-colors shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
           <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-            <span className="flex items-center gap-1.5">
-              <ListChecks className="w-3.5 h-3.5 text-emerald-400" />
+            <span className="flex items-center gap-2">
+              <span className="w-6 h-6 rounded-md bg-emerald-500/15 flex items-center justify-center">
+                <ListChecks className="w-3.5 h-3.5 text-emerald-400" />
+              </span>
               POSITIVE SCORE
             </span>
-            <span className="text-xs font-mono text-emerald-400/80 normal-case">
-              Earned
-            </span>
+            <span className="text-xs font-mono text-emerald-400/90 normal-case">Earned</span>
           </div>
           <div className="mt-4 flex items-baseline justify-between tabular-nums">
             <div>
-              <span data-testid="overview-positive-score" className="text-3xl font-extrabold text-white">
+              <span data-testid="overview-positive-score" className="text-3xl font-extrabold text-white tracking-tight">
                 {analytics.positiveScore}
               </span>
               <span className="text-sm text-slate-400 ml-1">/{analytics.maxScore}</span>
             </div>
-            <span className="text-xs text-slate-400">
-              {analytics.correct} correct Qs
-            </span>
+            <span className="text-xs text-slate-400">{analytics.correct} correct Qs</span>
           </div>
         </div>
 
         {/* Card 5: Marks Lost */}
-        <div className="bg-[#1B212E] border border-white/[0.08] rounded-xl p-5 flex flex-col justify-between min-h-[124px]">
+        <div className="bg-[#181F2C] border border-white/[0.08] hover:border-white/[0.15] rounded-2xl p-5 flex flex-col justify-between min-h-[126px] transition-colors shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
           <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-            <span className="flex items-center gap-1.5">
-              <XSquare className="w-3.5 h-3.5 text-amber-400" />
+            <span className="flex items-center gap-2">
+              <span className="w-6 h-6 rounded-md bg-amber-500/15 flex items-center justify-center">
+                <XSquare className="w-3.5 h-3.5 text-amber-400" />
+              </span>
               MARKS LOST
             </span>
             <button
@@ -315,7 +325,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           </div>
           <div className="mt-4 flex items-baseline justify-between tabular-nums">
             <div>
-              <span data-testid="overview-marks-lost" className="text-3xl font-extrabold text-white">
+              <span data-testid="overview-marks-lost" className="text-3xl font-extrabold text-white tracking-tight">
                 {analytics.marksLost}
               </span>
               <span className="text-sm text-slate-400 ml-1">/{analytics.maxScore}</span>
@@ -327,19 +337,21 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         </div>
 
         {/* Card 6: Time Taken */}
-        <div className="bg-[#1B212E] border border-white/[0.08] rounded-xl p-5 flex flex-col justify-between min-h-[124px]">
+        <div className="bg-[#181F2C] border border-white/[0.08] hover:border-white/[0.15] rounded-2xl p-5 flex flex-col justify-between min-h-[126px] transition-colors shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
           <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-            <span className="flex items-center gap-1.5">
-              <Clock className="w-3.5 h-3.5 text-amber-400" />
+            <span className="flex items-center gap-2">
+              <span className="w-6 h-6 rounded-md bg-amber-500/15 flex items-center justify-center">
+                <Clock className="w-3.5 h-3.5 text-amber-400" />
+              </span>
               TIME TAKEN
             </span>
-            <span className="text-xs font-mono text-slate-500 normal-case tabular-nums">
+            <span className="text-xs font-mono text-slate-400 normal-case tabular-nums">
               {analytics.avgTimePerAttemptedSeconds}s / att. Q
             </span>
           </div>
           <div className="mt-4 flex items-baseline justify-between tabular-nums">
             <div>
-              <span className="text-3xl font-extrabold text-white">{timeFormatted.value}</span>
+              <span className="text-3xl font-extrabold text-white tracking-tight">{timeFormatted.value}</span>
               <span className="text-sm text-slate-400 ml-1">{timeFormatted.unit}</span>
             </div>
             <span className="text-xs text-slate-400">
@@ -506,7 +518,15 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                       <span className="text-rose-400 font-semibold">{sub.incorrect}</span>
                     </td>
                     <td className="py-3.5 px-4 text-right font-semibold text-slate-200">
-                      {sub.accuracy.toFixed(1)}%
+                      <div className="inline-flex flex-col items-end gap-1 min-w-[76px]">
+                        <span>{sub.accuracy.toFixed(1)}%</span>
+                        <div className="w-full h-1 rounded-full bg-[#0E1117] overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-[#89B4FA]"
+                            style={{ width: `${Math.min(100, Math.max(0, sub.accuracy))}%` }}
+                          />
+                        </div>
+                      </div>
                     </td>
                     <td className="py-3.5 px-4 text-right text-slate-300">
                       {subTime.value} {subTime.unit}

@@ -154,14 +154,14 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
   return (
     <div className="flex flex-col lg:flex-row gap-6 items-start">
       {/* Left Analysis Rail (Quizrr Benchmark Architecture) */}
-      <aside className="w-full lg:w-[272px] shrink-0 bg-[#11151E] border border-white/[0.08] rounded-xl p-4 space-y-5 lg:sticky lg:top-20">
+      <aside className="w-full lg:w-[276px] shrink-0 bg-[#11151E] border border-white/[0.08] rounded-2xl p-4 space-y-5 lg:sticky lg:top-20 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
         {/* Back + Title + Attempt Selector */}
         <div className="space-y-3">
           <div className="flex items-center justify-between gap-2">
             <button
               type="button"
               onClick={onLaunchPractice}
-              className="w-8 h-8 rounded-full bg-[#1B212E] hover:bg-white/10 border border-white/[0.08] flex items-center justify-center text-slate-300 hover:text-white transition cursor-pointer"
+              className="w-8 h-8 rounded-full bg-[#1B2231] hover:bg-white/10 border border-white/[0.08] flex items-center justify-center text-slate-300 hover:text-white transition cursor-pointer"
               title="Back to Test Arena"
               aria-label="Back to Test Arena"
             >
@@ -171,7 +171,7 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => onReviewAttempt(activeAttempt)}
-                className="px-2.5 py-1.5 rounded-lg bg-[#1B212E] hover:bg-white/10 border border-white/[0.08] text-xs font-semibold text-slate-200 flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+                className="px-2.5 py-1.5 rounded-lg bg-[#1B2231] hover:bg-white/10 border border-white/[0.08] text-xs font-semibold text-slate-200 flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
                 title="Inspect full solutions & answer key"
               >
                 <BookOpen className="w-3.5 h-3.5 text-[#89B4FA]" /> Solutions
@@ -179,7 +179,7 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => onDeleteAttempt(activeAttempt.id)}
-                className="p-1.5 rounded-lg bg-[#1B212E] hover:bg-rose-500/15 border border-white/[0.08] text-slate-400 hover:text-rose-400 transition cursor-pointer"
+                className="p-1.5 rounded-lg bg-[#1B2231] hover:bg-rose-500/15 border border-white/[0.08] text-slate-400 hover:text-rose-400 transition cursor-pointer"
                 title="Delete this attempt"
                 aria-label="Delete this attempt"
               >
@@ -204,7 +204,7 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
                 id="attempt-selector"
                 value={activeAttempt.id}
                 onChange={(e) => setSelectedAttemptId(e.target.value)}
-                className="w-full bg-[#161B26] border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-[#89B4FA] cursor-pointer"
+                className="w-full bg-[#161C29] border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-[#89B4FA] cursor-pointer"
               >
                 {submittedAttempts.map((att) => (
                   <option key={att.id} value={att.id}>
@@ -219,7 +219,7 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
           <div
             role="tablist"
             aria-label="Analysis comparison mode"
-            className="grid grid-cols-2 p-1 rounded-full bg-[#181F2C] border border-white/[0.06] text-xs font-semibold"
+            className="grid grid-cols-2 p-1 rounded-full bg-[#181F2C] border border-white/[0.07] text-xs font-semibold"
           >
             <button
               type="button"
@@ -267,8 +267,8 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
                 onClick={() => setActiveSection(item.id)}
                 className={`w-full px-3.5 py-2.5 rounded-xl text-[13px] flex items-center justify-between transition cursor-pointer whitespace-nowrap ${
                   isActive
-                    ? 'bg-white text-[#0F172A] font-bold shadow-xs'
-                    : 'text-slate-300 hover:bg-white/[0.04] hover:text-white font-medium'
+                    ? 'bg-white text-[#0F172A] font-bold shadow-md'
+                    : 'text-slate-300 hover:bg-white/[0.05] hover:text-white font-medium'
                 }`}
               >
                 <span className="flex items-center gap-2.5">
@@ -290,15 +290,15 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
         </nav>
 
         {/* Bottom Exam Series Metadata */}
-        <div className="pt-4 border-t border-white/[0.08] flex items-center justify-between gap-2 text-xs">
-          <div className="min-w-0">
-            <div className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">
+        <div className="pt-4 border-t border-white/[0.08]">
+          <div className="rounded-xl bg-[#161C29] border border-white/[0.07] p-3.5">
+            <div className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">
               Active Exam Series
             </div>
-            <div className="text-sm font-bold text-white truncate mt-0.5">
+            <div className="text-sm font-extrabold text-white truncate mt-1">
               {analytics.examLabel}
             </div>
-            <div className="text-[11px] text-slate-400 truncate">
+            <div className="text-[11px] text-slate-400 truncate mt-0.5 tabular-nums">
               {analytics.candidateName} · {analytics.durationMinutes} min
             </div>
           </div>

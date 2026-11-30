@@ -8,6 +8,7 @@ import { parseTexFile } from '../utils/latexParser';
 import { ExamConfig, ExamPreset, MarkingScheme, ParseResult, Test } from '../types';
 import { EXAM_PRESETS } from '../data/jeeAtlasData';
 import { SAMPLE_TEX_CONTENT } from '../data/sampleTex';
+import { REAL_PAST_PAPERS } from '../data/pastPapers';
 import {
   Upload,
   AlertCircle,
@@ -19,6 +20,7 @@ import {
   Play,
   Trash2,
   Clock,
+  Code2,
 } from 'lucide-react';
 
 interface UploadManagerProps {
@@ -41,6 +43,7 @@ export const UploadManager: React.FC<UploadManagerProps> = ({
   const [candidateName, setCandidateName] = useState('Aarav Sharma');
   const [testName, setTestName] = useState('JEE Main 2027 Part Test — PCM');
   const [activeTab, setActiveTab] = useState<'existing' | 'upload' | 'paste'>('existing');
+  const [examFilter, setExamFilter] = useState<'all' | ExamPreset>('all');
   const [pasteContent, setPasteContent] = useState('');
 
   // Exam & Marking Config (automatically synced from \begin{examconfig} or manually edited)
@@ -259,7 +262,7 @@ export const UploadManager: React.FC<UploadManagerProps> = ({
         {/* Left Column (4 cols): Candidate & Exam Rules Configuration */}
         <div className="lg:col-span-4 space-y-5">
           {/* Candidate & Paper Details */}
-          <section className="bg-[#161B26] border border-white/10 rounded-xl p-5 space-y-4">
+          <section className="bg-[#161C29] border border-white/[0.08] rounded-2xl p-5 space-y-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
             <h2 className="text-sm font-bold text-slate-100">Session Details</h2>
             <div className="space-y-3">
               <div>
@@ -292,7 +295,7 @@ export const UploadManager: React.FC<UploadManagerProps> = ({
           </section>
 
           {/* Exam Preset & Marking Rules */}
-          <section className="bg-[#161B26] border border-white/10 rounded-xl p-5 space-y-4">
+          <section className="bg-[#161C29] border border-white/[0.08] rounded-2xl p-5 space-y-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-sm font-bold text-slate-100">Exam Rules & Marking</h2>
               <span className="text-xs font-mono text-slate-400 tabular-nums flex items-center gap-1">
@@ -430,9 +433,9 @@ export const UploadManager: React.FC<UploadManagerProps> = ({
         </div>
 
         {/* Right Column (8 cols): Test Library & Strict LaTeX Compiler */}
-        <div className="lg:col-span-8 bg-[#161B26] border border-white/10 rounded-xl overflow-hidden flex flex-col min-h-[540px]">
+        <div className="lg:col-span-8 bg-[#161C29] border border-white/[0.08] rounded-2xl overflow-hidden flex flex-col min-h-[560px] shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
           {/* Tabs */}
-          <div className="flex border-b border-white/10 bg-[#11151E]" role="tablist">
+          <div className="flex border-b border-white/[0.08] bg-[#11151E]" role="tablist">
             <button
               type="button"
               role="tab"
@@ -440,12 +443,12 @@ export const UploadManager: React.FC<UploadManagerProps> = ({
               onClick={() => setActiveTab('existing')}
               className={`flex-1 py-3.5 px-4 text-xs font-semibold flex items-center justify-center gap-2 border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
                 activeTab === 'existing'
-                  ? 'border-[#89B4FA] text-white bg-[#161B26]'
+                  ? 'border-[#89B4FA] text-white bg-[#161C29]'
                   : 'border-transparent text-slate-400 hover:text-slate-200'
               }`}
             >
               <BookOpen className="w-4 h-4" />
-              Saved Tests ({existingTests.length})
+              Past Papers &amp; Saved Tests ({existingTests.length})
             </button>
             <button
               type="button"
@@ -454,7 +457,7 @@ export const UploadManager: React.FC<UploadManagerProps> = ({
               onClick={() => setActiveTab('upload')}
               className={`flex-1 py-3.5 px-4 text-xs font-semibold flex items-center justify-center gap-2 border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
                 activeTab === 'upload'
-                  ? 'border-[#89B4FA] text-white bg-[#161B26]'
+                  ? 'border-[#89B4FA] text-white bg-[#161C29]'
                   : 'border-transparent text-slate-400 hover:text-slate-200'
               }`}
             >
@@ -468,76 +471,179 @@ export const UploadManager: React.FC<UploadManagerProps> = ({
               onClick={() => setActiveTab('paste')}
               className={`flex-1 py-3.5 px-4 text-xs font-semibold flex items-center justify-center gap-2 border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
                 activeTab === 'paste'
-                  ? 'border-[#89B4FA] text-white bg-[#161B26]'
+                  ? 'border-[#89B4FA] text-white bg-[#161C29]'
                   : 'border-transparent text-slate-400 hover:text-slate-200'
               }`}
             >
               <FileCode2 className="w-4 h-4" />
-              Paste & Validate LaTeX
+              Paste &amp; Validate LaTeX
             </button>
           </div>
 
           {/* Tab Body */}
           <div className="p-6 flex-1 flex flex-col gap-4 overflow-y-auto">
-            {activeTab === 'existing' && (
-              <div className="space-y-3">
-                {existingTests.length === 0 ? (
-                  <div className="py-16 text-center space-y-3 text-slate-400">
-                    <BookOpen className="w-10 h-10 mx-auto text-slate-600" />
-                    <p className="text-sm font-semibold text-slate-300">No saved tests in IndexedDB yet</p>
-                    <p className="text-xs">Upload a .tex paper or paste LaTeX generated from a test PDF.</p>
-                  </div>
-                ) : (
-                  existingTests.map((t) => {
-                    const subjCounts: Record<string, number> = {};
-                    for (const q of t.questions) {
-                      subjCounts[q.subject] = (subjCounts[q.subject] || 0) + 1;
-                    }
-                    const subjSummary = Object.entries(subjCounts)
-                      .map(([k, v]) => `${k} ${v}`)
-                      .join(' · ');
+            {activeTab === 'existing' && (() => {
+              const examAccent: Record<ExamPreset, { text: string; bar: string }> = {
+                'jee-main': { text: 'text-[#89B4FA]', bar: 'bg-[#89B4FA]' },
+                bitsat: { text: 'text-[#5EEAD4]', bar: 'bg-[#5EEAD4]' },
+                kcet: { text: 'text-[#FB923C]', bar: 'bg-[#FB923C]' },
+                'jee-advanced': { text: 'text-[#C084FC]', bar: 'bg-[#C084FC]' },
+                custom: { text: 'text-slate-300', bar: 'bg-slate-400' },
+              };
 
-                    return (
-                      <div
-                        key={t.id}
-                        className="p-4 rounded-xl bg-[#1B212E] border border-white/10 hover:border-white/20 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-                      >
-                        <div className="space-y-1 min-w-0">
-                          <p className="text-sm font-bold text-slate-100 truncate">{t.name}</p>
-                          <div className="text-xs text-slate-400 flex flex-wrap items-center gap-2 font-mono tabular-nums">
-                            <span>{t.examConfig?.examLabel || 'JEE Main 2027'}</span>
-                            <span aria-hidden="true">·</span>
-                            <span>{t.questions.length} Qs</span>
-                            <span aria-hidden="true">·</span>
-                            <span>{t.examConfig?.durationMinutes || 180} min</span>
-                            <span aria-hidden="true">·</span>
-                            <span className="text-slate-500 font-sans">{subjSummary}</span>
+              const filterTabs: { id: 'all' | ExamPreset; label: string; count: number }[] = [
+                { id: 'all', label: 'All Exams', count: existingTests.length },
+                {
+                  id: 'jee-main',
+                  label: 'JEE Main',
+                  count: existingTests.filter((t) => (t.examConfig?.examType || 'jee-main') === 'jee-main').length,
+                },
+                {
+                  id: 'bitsat',
+                  label: 'BITSAT',
+                  count: existingTests.filter((t) => t.examConfig?.examType === 'bitsat').length,
+                },
+                {
+                  id: 'kcet',
+                  label: 'KCET',
+                  count: existingTests.filter((t) => t.examConfig?.examType === 'kcet').length,
+                },
+                {
+                  id: 'jee-advanced',
+                  label: 'JEE Adv',
+                  count: existingTests.filter((t) => t.examConfig?.examType === 'jee-advanced').length,
+                },
+              ];
+
+              const filteredTests = existingTests.filter((t) => {
+                if (examFilter === 'all') return true;
+                return (t.examConfig?.examType || 'jee-main') === examFilter;
+              });
+
+              const getRawTexForTest = (id: string): string | null => {
+                if (id === 'demo-jee-test-v3') return SAMPLE_TEX_CONTENT;
+                return REAL_PAST_PAPERS.find((p) => p.id === id)?.tex || null;
+              };
+
+              return (
+                <div className="space-y-4">
+                  {/* Exam Filter Strip */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
+                    <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter papers by exam">
+                      {filterTabs.map((ft) => {
+                        const active = examFilter === ft.id;
+                        return (
+                          <button
+                            key={ft.id}
+                            type="button"
+                            data-testid={`filter-exam-${ft.id}`}
+                            onClick={() => setExamFilter(ft.id)}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap tabular-nums ${
+                              active
+                                ? 'bg-white text-[#0F172A] shadow-xs'
+                                : 'bg-[#11151E] text-slate-300 border border-white/[0.07] hover:border-white/20 hover:text-white'
+                            }`}
+                          >
+                            {ft.label} <span className={active ? 'text-slate-600' : 'text-slate-500'}>({ft.count})</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {filteredTests.length === 0 ? (
+                    <div className="py-16 text-center space-y-3 text-slate-400">
+                      <BookOpen className="w-10 h-10 mx-auto text-slate-600" />
+                      <p className="text-sm font-semibold text-slate-300">No papers match this exam filter</p>
+                      <p className="text-xs">Upload a .tex paper or paste LaTeX generated from a test PDF.</p>
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5 max-h-[520px] overflow-y-auto pr-1">
+                      {filteredTests.map((t) => {
+                        const subjCounts: Record<string, number> = {};
+                        for (const q of t.questions) {
+                          subjCounts[q.subject] = (subjCounts[q.subject] || 0) + 1;
+                        }
+                        const subjSummary = Object.entries(subjCounts)
+                          .map(([k, v]) => `${k} ${v}`)
+                          .join(' · ');
+
+                        const eType: ExamPreset = t.examConfig?.examType || 'jee-main';
+                        const accent = examAccent[eType] || examAccent.custom;
+                        const scheme = t.defaultMarkingScheme || EXAM_PRESETS[eType].markingScheme;
+                        const bonusCount = t.questions.filter((q) => q.isBonus).length;
+                        const rawTex = getRawTexForTest(t.id);
+
+                        return (
+                          <div
+                            key={t.id}
+                            data-testid={`saved-test-card-${t.id}`}
+                            className="relative pl-4 pr-4 py-3.5 rounded-xl bg-[#1B2231] border border-white/[0.08] hover:border-white/20 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 overflow-hidden"
+                          >
+                            <div aria-hidden="true" className={`absolute left-0 top-3 bottom-3 w-[3px] rounded-r-full ${accent.bar}`} />
+
+                            <div className="space-y-1 min-w-0">
+                              <div className="flex items-center gap-2 text-[11px] font-mono">
+                                <span className={`font-bold ${accent.text}`}>
+                                  {t.examConfig?.examLabel || EXAM_PRESETS[eType].label}
+                                </span>
+                                <span className="text-slate-600" aria-hidden="true">·</span>
+                                <span className="text-slate-400 tabular-nums">
+                                  +{scheme.mcqPositive} / {scheme.mcqNegative === 0 ? '0' : scheme.mcqNegative}
+                                  {bonusCount > 0 ? ` · +${bonusCount} Bonus` : ''}
+                                </span>
+                              </div>
+                              <p className="text-sm font-bold text-slate-100 truncate">{t.name}</p>
+                              <div className="text-xs text-slate-400 flex flex-wrap items-center gap-2 font-mono tabular-nums">
+                                <span>{t.questions.length} Qs</span>
+                                <span aria-hidden="true">·</span>
+                                <span>{t.examConfig?.durationMinutes || 180} min</span>
+                                <span aria-hidden="true">·</span>
+                                <span className="text-slate-400 font-sans truncate">{subjSummary}</span>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-2 shrink-0">
+                              {rawTex && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setActiveTab('paste');
+                                    setPasteContent(rawTex);
+                                    runStrictParse(rawTex);
+                                  }}
+                                  title="Inspect & edit raw LaTeX source"
+                                  className="px-2.5 py-2 rounded-lg bg-[#111622] border border-white/10 hover:border-white/25 text-slate-300 hover:text-white text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                                >
+                                  <Code2 className="w-3.5 h-3.5 text-slate-400" />
+                                  .tex
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => handleLaunchSavedTest(t)}
+                                className="px-4 py-2 rounded-lg bg-[#89B4FA] hover:bg-[#74a5f8] text-slate-950 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shadow-xs"
+                              >
+                                <Play className="w-3.5 h-3.5 fill-current" />
+                                Launch CBT
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onDeleteTest(t.id)}
+                                aria-label={`Delete test ${t.name}`}
+                                className="p-2 rounded-lg border border-white/10 text-slate-400 hover:text-rose-400 hover:border-rose-500/40 transition-colors cursor-pointer"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
                           </div>
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => handleLaunchSavedTest(t)}
-                            className="px-4 py-2 rounded-lg bg-[#89B4FA] hover:bg-[#74a5f8] text-slate-950 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-                          >
-                            <Play className="w-3.5 h-3.5 fill-current" />
-                            Launch CBT
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onDeleteTest(t.id)}
-                            aria-label={`Delete test ${t.name}`}
-                            className="p-2 rounded-lg border border-white/10 text-slate-400 hover:text-rose-400 hover:border-rose-500/40 transition-colors cursor-pointer"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            )}
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             {activeTab === 'upload' && (
               <div className="flex-1 flex flex-col justify-center gap-4">

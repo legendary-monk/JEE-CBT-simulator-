@@ -17,6 +17,7 @@ import {
 } from './db';
 import { parseTexFile } from './utils/latexParser';
 import { SAMPLE_TEX_CONTENT, createSeedDemoAttempt } from './data/sampleTex';
+import { buildRealPastPaperTests } from './data/pastPapers';
 import { EXAM_PRESETS } from './data/jeeAtlasData';
 
 // Components
@@ -75,14 +76,16 @@ export default function App() {
     setAttempts(a);
   }, []);
 
-  // Auto-seed upgraded 27-Q diagnostic mock + realistic reconciled telemetry attempt on first visit
+  // Auto-seed diagnostic mock + realistic reconciled telemetry attempt + 8 real past papers (2 per exam)
   useEffect(() => {
     let mounted = true;
     async function loadData() {
       try {
         const hasSeededV3 = localStorage.getItem('seeded_jee_atlas_v3') === 'true';
+        const hasSeededPastPapersV4 = localStorage.getItem('seeded_real_past_papers_v4') === 'true';
         let loadedTests = await getAllTests();
         let loadedAttempts = await getAllAttempts();
+        let mutated = false;
 
         if (!hasSeededV3) {
           const parsed = parseTexFile(SAMPLE_TEX_CONTENT);
@@ -105,9 +108,25 @@ export default function App() {
             }
 
             localStorage.setItem('seeded_jee_atlas_v3', 'true');
-            loadedTests = await getAllTests();
-            loadedAttempts = await getAllAttempts();
+            mutated = true;
           }
+        }
+
+        if (!hasSeededPastPapersV4) {
+          const existingIds = new Set(loadedTests.map((t) => t.id));
+          const pastPaperTests = buildRealPastPaperTests();
+          for (const pt of pastPaperTests) {
+            if (!existingIds.has(pt.id) && pt.questions.length > 0) {
+              await saveTest(pt);
+              mutated = true;
+            }
+          }
+          localStorage.setItem('seeded_real_past_papers_v4', 'true');
+        }
+
+        if (mutated) {
+          loadedTests = await getAllTests();
+          loadedAttempts = await getAllAttempts();
         }
 
         if (!mounted) return;
@@ -269,8 +288,8 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[#0E1117] text-slate-100 flex flex-col font-sans" id="app-portal-wrapper">
       {/* Clean 3-Zone Top Header Bar */}
-      <header className="bg-[#11151E] border-b border-white/[0.08] sticky top-0 z-40">
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
+      <header className="bg-[#11151E]/90 backdrop-blur-md border-b border-white/[0.08] sticky top-0 z-40">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-15 flex items-center justify-between gap-4">
           {/* Zone 1: Brand Wordmark */}
           <button
             type="button"
@@ -278,16 +297,16 @@ export default function App() {
               setActiveReviewAttempt(null);
               setActiveTab('analytics');
             }}
-            className="flex items-center gap-2.5 text-left cursor-pointer whitespace-nowrap"
+            className="flex items-center gap-3 text-left cursor-pointer whitespace-nowrap group"
           >
-            <div className="w-8 h-8 rounded-lg bg-[#89B4FA] text-[#0E1117] font-extrabold text-sm flex items-center justify-center tracking-tight">
+            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-[#89B4FA] to-[#5EEAD4] text-[#0B101A] font-extrabold text-sm flex items-center justify-center tracking-tight shadow-sm group-hover:scale-[1.03] transition-transform">
               Q
             </div>
             <div>
               <span className="text-sm font-extrabold text-white tracking-tight block leading-none">
                 JEE CBT Atlas
               </span>
-              <span className="text-[10px] text-slate-400 font-mono block mt-0.5">
+              <span className="text-[10px] text-slate-400 font-mono block mt-1 tracking-wide">
                 CBT Engine · 2026 Shift Analytics
               </span>
             </div>
@@ -295,33 +314,37 @@ export default function App() {
 
           {/* Zone 2: Primary Navigation (instant tab switch, zero animation lag) */}
           {!activeReviewAttempt && (
-            <nav className="flex items-center gap-1" aria-label="Primary navigation">
+            <nav
+              className="flex items-center gap-1 p-1 rounded-xl bg-[#0B0F17] border border-white/[0.07]"
+              aria-label="Primary navigation"
+            >
               <button
                 type="button"
                 data-testid="tab-analytics"
                 onClick={() => setActiveTab('analytics')}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
+                className={`px-4 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-2 transition cursor-pointer whitespace-nowrap ${
                   activeTab === 'analytics'
-                    ? 'bg-[#1B212E] text-white border border-white/10'
-                    : 'text-slate-400 hover:text-white hover:bg-white/[0.04]'
+                    ? 'bg-[#1B2333] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
+                    : 'text-slate-400 hover:text-white'
                 }`}
               >
                 <BarChart3 className="w-3.5 h-3.5 text-[#5EEAD4]" />
                 Test Analysis
-                <span className="font-mono text-[11px] text-slate-400">({submittedCount})</span>
+                <span className="font-mono text-[11px] text-slate-400 tabular-nums">({submittedCount})</span>
               </button>
               <button
                 type="button"
                 data-testid="tab-arena"
                 onClick={() => setActiveTab('arena')}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
+                className={`px-4 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-2 transition cursor-pointer whitespace-nowrap ${
                   activeTab === 'arena'
-                    ? 'bg-[#1B212E] text-white border border-white/10'
-                    : 'text-slate-400 hover:text-white hover:bg-white/[0.04]'
+                    ? 'bg-[#1B2333] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
+                    : 'text-slate-400 hover:text-white'
                 }`}
               >
                 <FileCode2 className="w-3.5 h-3.5 text-[#89B4FA]" />
                 Test Arena
+                <span className="font-mono text-[11px] text-slate-400 tabular-nums">({tests.length})</span>
               </button>
             </nav>
           )}
@@ -332,9 +355,9 @@ export default function App() {
               type="button"
               data-testid="open-prompt-generator-header"
               onClick={() => handleOpenPromptGenerator('jee-main')}
-              className="px-3 py-1.5 rounded-lg bg-[#1B212E] hover:bg-white/10 border border-[#89B4FA]/30 text-xs font-semibold text-[#89B4FA] flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+              className="px-3.5 py-1.5 rounded-lg bg-[#161E2E] hover:bg-[#1E283D] border border-[#89B4FA]/30 hover:border-[#89B4FA]/50 text-xs font-semibold text-[#A5C8FF] flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]"
             >
-              <Wand2 className="w-3.5 h-3.5" />
+              <Wand2 className="w-3.5 h-3.5 text-[#5EEAD4]" />
               <span className="hidden sm:inline">PDF → LaTeX Prompt</span>
             </button>
 
