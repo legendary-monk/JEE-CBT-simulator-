@@ -178,7 +178,9 @@ const LatexRendererComponent: React.FC<LatexRendererProps> = ({
             key={idx}
             dangerouslySetInnerHTML={{ __html: html }}
             className={`my-2.5 py-2 px-3 rounded-lg overflow-x-auto ${
-              darkSurface ? 'bg-[var(--fill-3)] border border-[var(--separator)]/40' : 'bg-slate-50'
+              darkSurface
+                ? 'bg-[var(--fill-3)] border border-[var(--separator)]/40'
+                : 'bg-white/65 border border-slate-200/70'
             }`}
           />
         );
@@ -193,7 +195,11 @@ const LatexRendererComponent: React.FC<LatexRendererProps> = ({
     });
   }, [text, darkSurface]);
 
-  return <div className={`leading-relaxed ${className}`}>{renderedNodes}</div>;
+  return (
+    <div data-glass-skip="" className={`leading-relaxed ${className}`}>
+      {renderedNodes}
+    </div>
+  );
 };
 
 export const LatexRenderer = React.memo(LatexRendererComponent);

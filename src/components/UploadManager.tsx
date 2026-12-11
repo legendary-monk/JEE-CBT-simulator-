@@ -398,11 +398,11 @@ export const UploadManager: React.FC<UploadManagerProps> = ({
 
           <GlassButton
             size="lg"
-            material="clear"
+            material="tinted"
             icon={<Wand2 />}
             iconPosition="start"
             onClick={() => onOpenPromptGenerator(examPreset)}
-            className="text-[var(--label)]"
+            className="bg-[var(--glass-btn-surface)] text-[var(--label)]"
           >
             PDF → LaTeX Prompt
           </GlassButton>
@@ -431,6 +431,7 @@ export const UploadManager: React.FC<UploadManagerProps> = ({
                 <GlassInput
                   id="candidate-name-input"
                   size="md"
+                  material="tinted"
                   clearable
                   start={<User className="text-[var(--label-3)]" />}
                   value={candidateName}
@@ -439,7 +440,7 @@ export const UploadManager: React.FC<UploadManagerProps> = ({
                     if (val.trim()) setFormError(null);
                   }}
                   placeholder="Enter your name"
-                  className="w-full"
+                  className="w-full bg-[var(--glass-btn-surface)] text-[var(--label)]"
                 />
                 <GlassInputError>Enter a candidate name before launching.</GlassInputError>
               </Field>
@@ -451,12 +452,13 @@ export const UploadManager: React.FC<UploadManagerProps> = ({
                 <GlassInput
                   id="paper-title-input"
                   size="md"
+                  material="tinted"
                   clearable
                   start={<FileText className="text-[var(--label-3)]" />}
                   value={testName}
                   onValueChange={(val) => setTestName(val)}
                   placeholder="e.g. JEE Main Part Test 01"
-                  className="w-full"
+                  className="w-full bg-[var(--glass-btn-surface)] text-[var(--label)]"
                 />
               </div>
             </div>
@@ -667,12 +669,13 @@ export const UploadManager: React.FC<UploadManagerProps> = ({
               return (
                 <div className="space-y-4">
                   {/* Multi-Layer Liquid Glass Search Bar */}
-                  <div className="w-full" data-testid="arena-glass-search">
+                  <div className="w-full min-w-0" data-testid="arena-glass-search">
                     <GlassSearch
                       label="Search past papers by exam, subject, or topic"
                       placeholder="Search JEE Main, BITSAT, KCET, JEE Adv papers or topics…"
+                      material="tinted"
                       layers={searchLayers}
-                      className="w-full"
+                      className="w-full max-w-full bg-[var(--glass-btn-surface)] text-[var(--label)]"
                       onAction={(item) => {
                         const found = existingTests.find((t) => t.id === item.value);
                         if (found) handleLaunchSavedTest(found);
@@ -748,9 +751,15 @@ export const UploadManager: React.FC<UploadManagerProps> = ({
                               </div>
                             </div>
 
-                            <div className="flex items-center gap-2 shrink-0">
-                              <GlassButtonGroup size="sm" material="clear" aria-label={`Actions for ${t.name}`}>
+                            <div className="flex items-center gap-2 shrink-0 max-w-full overflow-x-auto">
+                              <GlassButtonGroup
+                                size="sm"
+                                material="tinted"
+                                aria-label={`Actions for ${t.name}`}
+                                className="bg-[var(--glass-btn-surface)] text-[var(--label)]"
+                              >
                                 <GlassButtonGroupItem
+                                  type="button"
                                   onClick={() => {
                                     const rawTex =
                                       t.id === 'demo-jee-test-v3'
@@ -761,25 +770,28 @@ export const UploadManager: React.FC<UploadManagerProps> = ({
                                     runStrictParse(rawTex);
                                   }}
                                   title="Inspect & edit raw LaTeX source"
+                                  className="text-[var(--label-2)] hover:text-[var(--label)]"
                                 >
-                                  <Code2 />
+                                  <Code2 className="w-3.5 h-3.5" />
                                   <span>.tex</span>
                                 </GlassButtonGroupItem>
                                 <GlassButtonGroupSeparator />
                                 <GlassButtonGroupItem
+                                  type="button"
                                   onClick={() => handleLaunchSavedTest(t)}
                                   className="text-[var(--accent-text)] font-semibold"
                                 >
-                                  <Play className="fill-current" />
+                                  <Play className="w-3.5 h-3.5 fill-current" />
                                   <span>Launch CBT</span>
                                 </GlassButtonGroupItem>
                                 <GlassButtonGroupSeparator />
                                 <GlassButtonGroupItem
+                                  type="button"
                                   onClick={() => onDeleteTest(t.id)}
                                   aria-label={`Delete test ${t.name}`}
                                   className="text-[var(--label-2)] hover:text-[var(--red)]"
                                 >
-                                  <Trash2 />
+                                  <Trash2 className="w-3.5 h-3.5" />
                                 </GlassButtonGroupItem>
                               </GlassButtonGroup>
                             </div>
@@ -830,28 +842,41 @@ export const UploadManager: React.FC<UploadManagerProps> = ({
                   <p className="text-xs text-[var(--label-2)] mt-1 max-w-md leading-relaxed">
                     Automatically parses exam configuration headers, nested math, MCQs, numericals, and runs pre-test KaTeX validation.
                   </p>
-                  <span className="mt-4 px-4 py-2 rounded-full bg-[var(--accent-fill)] text-white text-xs font-semibold">
-                    Select File
-                  </span>
+                  <div className="mt-4">
+                    <GlassButton
+                      size="sm"
+                      material="tinted"
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        fileInputRef.current?.click();
+                      }}
+                      className="bg-[var(--accent-fill)] text-white"
+                    >
+                      Select File
+                    </GlassButton>
+                  </div>
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--label-2)] pt-1">
                   <span>Need to convert a coaching PDF to LaTeX?</span>
-                  <div className="flex items-center gap-4">
-                    <button
-                      type="button"
+                  <div className="flex flex-wrap items-center gap-2">
+                    <GlassButton
+                      size="sm"
+                      material="tinted"
                       onClick={() => onOpenPromptGenerator(examPreset)}
-                      className="text-[var(--teal)] hover:underline font-semibold cursor-pointer"
+                      className="bg-[var(--glass-btn-surface)] text-[var(--teal)]"
                     >
                       Open PDF → LaTeX Prompt
-                    </button>
-                    <button
-                      type="button"
+                    </GlassButton>
+                    <GlassButton
+                      size="sm"
+                      material="tinted"
                       onClick={handleLoadSampleIntoEditor}
-                      className="text-[var(--accent-text)] hover:underline font-semibold cursor-pointer"
+                      className="bg-[var(--glass-btn-surface)] text-[var(--accent-text)]"
                     >
                       Load Sample Paper
-                    </button>
+                    </GlassButton>
                   </div>
                 </div>
               </div>
@@ -863,18 +888,20 @@ export const UploadManager: React.FC<UploadManagerProps> = ({
                   <label htmlFor="latex-paste-editor" className="text-xs font-medium text-[var(--label-2)]">
                     LaTeX Source (validated strictly before launch)
                   </label>
-                  <div className="flex items-center gap-2.5">
-                    <button
-                      type="button"
-                      onClick={handleLoadSampleIntoEditor}
-                      className="text-xs text-[var(--accent-text)] hover:underline font-semibold cursor-pointer"
-                    >
-                      Load Sample Paper
-                    </button>
+                  <div className="flex items-center gap-2">
                     <GlassButton
                       size="sm"
-                      material="clear"
+                      material="tinted"
+                      onClick={handleLoadSampleIntoEditor}
+                      className="bg-[var(--glass-btn-surface)] text-[var(--accent-text)]"
+                    >
+                      Load Sample Paper
+                    </GlassButton>
+                    <GlassButton
+                      size="sm"
+                      material="tinted"
                       onClick={() => runStrictParse(pasteContent)}
+                      className="bg-[var(--glass-btn-surface)] text-[var(--label)]"
                     >
                       Validate
                     </GlassButton>

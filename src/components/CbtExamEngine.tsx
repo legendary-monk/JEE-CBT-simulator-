@@ -19,7 +19,13 @@ import { ExamTimer } from './ExamTimer';
 import { isNumericalMatch } from '../utils/latexParser';
 import { getQuestionMaxMarks, getQuestionPenaltyMagnitude } from '../utils/analyticsEngine';
 import { saveAttempt } from '../db';
-import { GlassSlideToConfirm } from '@/components/liquid-glass';
+import {
+  GlassButton,
+  GlassButtonGroup,
+  GlassButtonGroupItem,
+  GlassButtonGroupSeparator,
+  GlassSlideToConfirm,
+} from '@/components/liquid-glass';
 import {
   AlertTriangle,
   ChevronRight,
@@ -937,25 +943,26 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
   // PRE-TEST INSTRUCTIONS SCREEN
   if (!isStarted) {
     return (
-      <div className="max-w-4xl mx-auto bg-white border border-slate-200 rounded-xl shadow-lg overflow-hidden text-slate-900" id="pretest-panel">
-        <div className="px-6 py-4 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-3">
+      <div className="max-w-4xl mx-auto bg-white/92 border border-white/80 rounded-2xl shadow-xl overflow-hidden text-slate-900 view-smooth-enter" id="pretest-panel">
+        <div className="px-6 py-4 bg-slate-900/95 text-white flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-bold tracking-tight">{examConfig.examLabel} — Computer-Based Test</h2>
             <p className="text-xs text-slate-300 mt-0.5">
               Candidate: <span className="font-semibold text-white">{candidateName}</span> · Paper: <span className="font-semibold text-white">{test.name}</span>
             </p>
           </div>
-          <button
-            type="button"
+          <GlassButton
+            size="sm"
+            material="tinted"
             onClick={onExit}
-            className="px-3.5 py-1.5 bg-white/10 hover:bg-white/20 text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer"
+            className="bg-slate-700/90 text-white"
           >
             Back to Portal
-          </button>
+          </GlassButton>
         </div>
 
         <div className="p-6 space-y-5">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-slate-50 border border-slate-200 rounded-lg p-4 text-xs">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-white/55 backdrop-blur-md border border-slate-200/75 rounded-xl p-4 text-xs">
             <div>
               <span className="text-slate-500 block">Duration</span>
               <span className="font-mono font-bold text-slate-900 text-sm tabular-nums">{examConfig.durationMinutes} min</span>
@@ -1022,26 +1029,24 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
           </label>
         </div>
 
-        <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex justify-end gap-3">
-          <button
-            type="button"
+        <div className="px-6 py-4 bg-slate-50/90 border-t border-slate-200/80 flex justify-end gap-3">
+          <GlassButton
+            size="sm"
+            material="tinted"
             onClick={onExit}
-            className="px-4 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
+            className="bg-slate-200/90 text-slate-800"
           >
             Cancel
-          </button>
-          <button
-            type="button"
+          </GlassButton>
+          <GlassButton
+            size="md"
+            material="tinted"
             disabled={!readInstructions}
             onClick={handleStartExam}
-            className={`px-6 py-2 text-xs font-bold rounded-lg transition-colors ${
-              readInstructions
-                ? 'bg-[#1e3a8a] hover:bg-[#172554] text-white cursor-pointer'
-                : 'bg-slate-200 text-slate-400 cursor-not-allowed'
-            }`}
+            className={readInstructions ? 'bg-[#1e3a8a] text-white' : 'bg-slate-200/90 text-slate-500'}
           >
             I am Ready to Begin
-          </button>
+          </GlassButton>
         </div>
       </div>
     );
@@ -1050,7 +1055,7 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
   // MULTI-TAB CONFLICT BLOCKER
   if (multiTabConflict) {
     return (
-      <div className="max-w-md mx-auto bg-white border border-red-200 rounded-xl shadow-lg p-8 text-center space-y-5 my-12 text-slate-900">
+      <div className="max-w-md mx-auto bg-white/95 border border-red-200/80 rounded-2xl shadow-xl p-8 text-center space-y-5 my-12 text-slate-900">
         <div className="p-3 bg-red-50 text-red-600 rounded-full inline-block">
           <ShieldAlert className="w-8 h-8" />
         </div>
@@ -1061,23 +1066,25 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
           </p>
         </div>
         <div className="flex gap-3 justify-center">
-          <button
-            type="button"
+          <GlassButton
+            size="sm"
+            material="tinted"
             onClick={() => {
               localStorage.setItem('jee_active_attempt_id', attemptIdRef.current);
               setMultiTabConflict(false);
             }}
-            className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs rounded-lg cursor-pointer"
+            className="bg-blue-600 text-white"
           >
             Resume Here
-          </button>
-          <button
-            type="button"
+          </GlassButton>
+          <GlassButton
+            size="sm"
+            material="tinted"
             onClick={onExit}
-            className="px-4 py-2 border border-slate-300 text-slate-700 hover:bg-slate-50 font-semibold text-xs rounded-lg cursor-pointer"
+            className="bg-slate-200/90 text-slate-800"
           >
             Exit
-          </button>
+          </GlassButton>
         </div>
       </div>
     );
@@ -1086,11 +1093,11 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
   // ACTIVE CBT EXAM WORKSPACE
   return (
     <div
-      className="w-full h-[calc(100vh-2rem)] min-h-[640px] flex flex-col bg-white border border-slate-300 rounded-lg shadow-xl overflow-hidden text-slate-900 select-none"
+      className="w-full h-[calc(100vh-2rem)] min-h-[640px] flex flex-col bg-white/94 border border-white/80 rounded-2xl shadow-2xl overflow-hidden text-slate-900 select-none view-smooth-enter"
       id="cbt-engine-root"
     >
       {/* Top NTA Exam Header */}
-      <div className="bg-[#1e293b] text-white px-4 py-2.5 flex items-center justify-between gap-3 shrink-0">
+      <div className="bg-[#1e293b]/95 text-white px-4 py-2 flex items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-3 min-w-0">
           <span className="text-amber-400 font-bold text-sm tracking-tight whitespace-nowrap">
             {examConfig.examLabel} CBT
@@ -1101,78 +1108,90 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => setIsQuestionPaperModalOpen(true)}
-            className="px-3 py-1.5 bg-slate-700 hover:bg-slate-600 text-white rounded-md text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+          <GlassButtonGroup
+            size="sm"
+            material="tinted"
+            aria-label="Exam header controls"
+            className="bg-slate-700/90 text-white"
           >
-            <FileText className="w-3.5 h-3.5" />
-            Question Paper
-          </button>
-          <button
-            type="button"
-            onClick={() => setIsInstructionsModalOpen(true)}
-            className="px-3 py-1.5 bg-slate-700 hover:bg-slate-600 text-white rounded-md text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <HelpCircle className="w-3.5 h-3.5" />
-            Instructions
-          </button>
-          {!isFullscreen && (
-            <button
+            <GlassButtonGroupItem
               type="button"
-              onClick={enterFullscreen}
-              aria-label="Enter fullscreen mode"
-              className="p-1.5 bg-slate-800 hover:bg-slate-700 rounded-md text-slate-300 hover:text-white transition-colors cursor-pointer"
+              onClick={() => setIsQuestionPaperModalOpen(true)}
             >
-              <Maximize2 className="w-3.5 h-3.5" />
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={handleOpenPauseModal}
-            className="px-3 py-1.5 bg-white/10 hover:bg-white/20 text-slate-200 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
-          >
-            Pause & Exit
-          </button>
+              <FileText className="w-3.5 h-3.5" />
+              <span>Question Paper</span>
+            </GlassButtonGroupItem>
+            <GlassButtonGroupSeparator />
+            <GlassButtonGroupItem
+              type="button"
+              onClick={() => setIsInstructionsModalOpen(true)}
+            >
+              <HelpCircle className="w-3.5 h-3.5" />
+              <span>Instructions</span>
+            </GlassButtonGroupItem>
+            {!isFullscreen && (
+              <>
+                <GlassButtonGroupSeparator />
+                <GlassButtonGroupItem
+                  type="button"
+                  onClick={enterFullscreen}
+                  aria-label="Enter fullscreen mode"
+                >
+                  <Maximize2 className="w-3.5 h-3.5" />
+                </GlassButtonGroupItem>
+              </>
+            )}
+            <GlassButtonGroupSeparator />
+            <GlassButtonGroupItem
+              type="button"
+              onClick={handleOpenPauseModal}
+            >
+              Pause &amp; Exit
+            </GlassButtonGroupItem>
+          </GlassButtonGroup>
         </div>
       </div>
 
       {/* Main Split Workspace */}
       <div className="flex-1 flex min-h-0 relative">
         {/* Left: Question Area */}
-        <div className="flex-1 flex flex-col min-w-0 bg-white relative">
+        <div className="flex-1 flex flex-col min-w-0 bg-white/88 relative">
           {/* Subject Tabs + Isolated Timer */}
-          <div className="bg-slate-100 border-b border-slate-300 flex items-center justify-between gap-2 px-2 shrink-0">
-            <div className="flex overflow-x-auto flex-nowrap" role="tablist" aria-label="Exam subjects">
+          <div className="bg-slate-100/90 border-b border-slate-300/70 flex items-center justify-between gap-2 px-3 py-1.5 shrink-0">
+            <div className="flex items-center gap-1.5 overflow-x-auto flex-nowrap py-0.5" role="tablist" aria-label="Exam subjects">
               {subjects.map((sub) => {
                 const isActive = activeSubject === sub;
                 return (
-                  <button
+                  <GlassButton
                     key={sub}
-                    type="button"
+                    size="sm"
+                    material="tinted"
                     role="tab"
                     aria-selected={isActive}
                     onClick={() => {
                       const subQ = questionsBySubject[sub];
                       if (subQ && subQ.length > 0) handleVisitQuestion(subQ[0].id);
                     }}
-                    className={`px-4 py-3 text-xs font-bold border-r border-slate-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    className={`shrink-0 whitespace-nowrap ${
                       isActive
-                        ? 'bg-white text-[#1e3a8a] border-b-2 border-b-[#1e3a8a]'
-                        : 'text-slate-700 hover:bg-slate-200'
+                        ? 'bg-[#1e3a8a] text-white'
+                        : 'bg-white/90 text-slate-700'
                     }`}
                   >
                     {sub}
-                  </button>
+                  </GlassButton>
                 );
               })}
             </div>
 
-            <div className="flex items-center gap-2 py-1 pr-1 shrink-0">
+            <div className="flex items-center gap-2 py-0.5 pr-1 shrink-0">
               {hasBonusQuestions && !bonusUnlocked && (
-                <button
-                  type="button"
+                <GlassButton
+                  size="sm"
+                  material="tinted"
                   disabled={!allMainAttempted}
+                  icon={allMainAttempted ? <Unlock /> : <Lock />}
+                  iconPosition="start"
                   onClick={() => {
                     setBonusUnlocked(true);
                     pushTelemetry({ type: 'bonus_unlocked' });
@@ -1182,15 +1201,14 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
                       ? 'Unlock Bonus Section'
                       : 'Attempt all main questions to unlock Bonus Section'
                   }
-                  className={`px-2.5 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap ${
+                  className={
                     allMainAttempted
-                      ? 'bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer'
-                      : 'bg-slate-200 text-slate-500 cursor-not-allowed'
-                  }`}
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-slate-200/90 text-slate-500'
+                  }
                 >
-                  {allMainAttempted ? <Unlock className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
                   Bonus ({test.questions.length - mainQuestions.length})
-                </button>
+                </GlassButton>
               )}
               <ExamTimer
                 examEndTimestamp={examEndTimestamp}
@@ -1202,31 +1220,32 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
           </div>
 
           {/* Section Sub-bar & Question Info */}
-          <div className="px-5 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <div className="px-5 py-2 bg-white/90 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-3 shrink-0">
             <div className="flex items-center gap-3 flex-wrap">
               <span className="font-bold text-sm text-slate-900 tabular-nums">
                 Question {currentSubjectIndex}
               </span>
               <span className="text-slate-300">|</span>
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1.5 flex-wrap">
                 {sectionTypes.map((t) => {
                   const active = currentQuestion?.answerType === t;
                   return (
-                    <button
+                    <GlassButton
                       key={t}
-                      type="button"
+                      size="sm"
+                      material="tinted"
                       onClick={() => {
                         const target = activeSubjectQuestions.find((q) => q.answerType === t);
                         if (target) handleVisitQuestion(target.id);
                       }}
-                      className={`px-2.5 py-1 rounded text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                      className={
                         active
-                          ? 'bg-blue-50 text-blue-700 border-blue-400'
-                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
-                      }`}
+                          ? 'bg-blue-600 text-white'
+                          : 'bg-slate-200/85 text-slate-700'
+                      }
                     >
                       {t === 'mcq' ? 'Section A · MCQ' : t === 'numerical' ? 'Section B · Numerical' : 'Subjective'}
-                    </button>
+                    </GlassButton>
                   );
                 })}
               </div>
@@ -1238,25 +1257,29 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
               )}
             </div>
 
-            <div className="flex items-center gap-4 text-xs">
-              <div className="flex items-center gap-1 bg-white border border-slate-200 rounded-md px-1.5 py-0.5">
-                <button
+            <div className="flex items-center gap-3 text-xs">
+              <GlassButtonGroup
+                size="sm"
+                material="tinted"
+                aria-label="Text size controls"
+                className="bg-slate-200/85 text-slate-800"
+              >
+                <GlassButtonGroupItem
                   type="button"
                   onClick={() => setTextSize((s) => (s === 'lg' ? 'base' : 'sm'))}
                   aria-label="Decrease text size"
-                  className="px-1.5 py-0.5 hover:bg-slate-100 rounded font-bold text-slate-700 cursor-pointer"
                 >
                   A-
-                </button>
-                <button
+                </GlassButtonGroupItem>
+                <GlassButtonGroupSeparator />
+                <GlassButtonGroupItem
                   type="button"
                   onClick={() => setTextSize((s) => (s === 'sm' ? 'base' : 'lg'))}
                   aria-label="Increase text size"
-                  className="px-1.5 py-0.5 hover:bg-slate-100 rounded font-bold text-slate-700 cursor-pointer"
                 >
                   A+
-                </button>
-              </div>
+                </GlassButtonGroupItem>
+              </GlassButtonGroup>
               <div className="flex items-center gap-1.5 font-mono tabular-nums">
                 <span className="text-emerald-700 font-bold">+{activeQuestionMarks.pos}</span>
                 <span className="text-slate-300">/</span>
@@ -1266,14 +1289,14 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
           </div>
 
           {/* Question Body & Options */}
-          <div className="flex-1 overflow-y-auto p-6 space-y-6 bg-white">
+          <div data-glass-skip="" className="flex-1 overflow-y-auto p-6 space-y-6 bg-white/95">
             {currentQuestion ? (
               <>
                 <div className={`max-w-3xl text-slate-900 font-medium ${textSizeClass}`} id="active-question-body-wrapper">
                   <LatexRenderer text={currentQuestion.body} className="text-slate-900 select-text font-sans" />
                 </div>
 
-                <div className="border-t border-slate-200 pt-5 max-w-3xl">
+                <div className="border-t border-slate-200/75 pt-5 max-w-3xl">
                   {currentQuestion.answerType === 'mcq' && (
                     <div className="space-y-2.5" role="radiogroup" aria-label="Answer options">
                       {currentQuestion.options.map((opt, idx) => {
@@ -1281,10 +1304,10 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
                         return (
                           <label
                             key={opt.id}
-                            className={`flex items-start gap-3 p-3.5 border rounded-lg cursor-pointer transition-colors ${
+                            className={`flex items-start gap-3 p-3.5 border rounded-xl cursor-pointer transition-colors ${
                               isSelected
-                                ? 'border-blue-600 bg-blue-50/70 ring-1 ring-blue-600'
-                                : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50 bg-white'
+                                ? 'border-blue-600 bg-blue-50/80 ring-1 ring-blue-600'
+                                : 'border-slate-200/80 hover:border-slate-300 hover:bg-white/90 bg-white/75'
                             }`}
                           >
                             <input
@@ -1354,47 +1377,54 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
           </div>
 
           {/* Bottom Action Bar */}
-          <div className="bg-slate-50 border-t border-slate-200 px-5 py-3 flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <div className="bg-slate-50/95 border-t border-slate-200/80 px-5 py-2.5 flex flex-wrap items-center justify-between gap-3 shrink-0" data-testid="cbt-bottom-bar">
             <div className="flex items-center gap-2 flex-wrap">
-              <button
-                type="button"
+              <GlassButton
+                size="sm"
+                material="tinted"
                 onClick={handleMarkForReviewAndNext}
-                className="px-4 py-2 border border-purple-300 text-purple-800 bg-purple-50 hover:bg-purple-100 text-xs font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                className="bg-purple-600/90 text-white"
               >
-                Mark for Review & Next
-              </button>
-              <button
-                type="button"
+                Mark for Review &amp; Next
+              </GlassButton>
+              <GlassButton
+                size="sm"
+                material="tinted"
                 onClick={handleClearResponse}
-                className="px-4 py-2 border border-slate-300 text-slate-700 bg-white hover:bg-slate-100 text-xs font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                className="bg-slate-200/90 text-slate-800"
               >
                 Clear Response
-              </button>
-              <button
-                type="button"
+              </GlassButton>
+              <GlassButton
+                size="sm"
+                material="tinted"
                 onClick={goToPreviousQuestion}
-                className="px-3.5 py-2 border border-slate-300 text-slate-700 bg-white hover:bg-slate-100 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                className="bg-slate-200/90 text-slate-800"
               >
                 Previous
-              </button>
-              <button
-                type="button"
+              </GlassButton>
+              <GlassButton
+                size="sm"
+                material="tinted"
+                icon={<Grid />}
+                iconPosition="start"
                 onClick={() => setIsSidebarOpen((o) => !o)}
-                className="lg:hidden px-3 py-2 border border-blue-300 text-blue-800 bg-blue-50 text-xs font-bold rounded-lg flex items-center gap-1 cursor-pointer"
+                className="lg:hidden bg-blue-600/90 text-white"
               >
-                <Grid className="w-3.5 h-3.5" />
                 Palette
-              </button>
+              </GlassButton>
             </div>
 
-            <button
-              type="button"
+            <GlassButton
+              size="md"
+              material="tinted"
+              icon={<ChevronRight />}
+              iconPosition="end"
               onClick={handleSaveAndNext}
-              className="px-6 py-2.5 bg-[#1e3a8a] hover:bg-[#172554] text-white text-xs font-bold rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              className="bg-[#1e3a8a] text-white"
             >
-              Save & Next
-              <ChevronRight className="w-4 h-4" />
-            </button>
+              Save &amp; Next
+            </GlassButton>
           </div>
 
           {/* Desktop Sidebar Collapse Toggle */}
@@ -1410,9 +1440,9 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
 
         {/* Right: NTA Question Palette */}
         {isSidebarOpen && (
-          <aside className="w-72 shrink-0 bg-[#e8eff7] border-l border-slate-300 p-4 flex flex-col gap-3 overflow-y-auto">
-            <div className="bg-white p-3 rounded-lg border border-slate-200 flex items-center gap-3">
-              <div className="w-10 h-10 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-500 shrink-0">
+          <aside className="w-72 shrink-0 bg-[#e8eff7]/95 border-l border-slate-300/70 p-4 flex flex-col gap-3 overflow-y-auto">
+            <div className="bg-white/95 p-3 rounded-xl border border-slate-200/80 flex items-center gap-3">
+              <div className="w-10 h-10 rounded-full bg-slate-100/90 border border-slate-200 flex items-center justify-center text-slate-500 shrink-0">
                 <User className="w-5 h-5" />
               </div>
               <div className="min-w-0">
@@ -1421,7 +1451,7 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
               </div>
             </div>
 
-            <div className="bg-white p-3 rounded-lg border border-slate-200 space-y-2">
+            <div className="bg-white/95 p-3 rounded-xl border border-slate-200/80 space-y-2">
               <div className="grid grid-cols-2 gap-2 text-[11px] font-semibold text-slate-700">
                 <div className="flex items-center gap-1.5">
                   <JeeShapeIcon type="ANSWERED" text={String(activeSectionStats.answered)} size="w-7 h-7" />
@@ -1440,18 +1470,18 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
                   <span>Marked</span>
                 </div>
               </div>
-              <div className="flex items-center gap-2 pt-1.5 border-t border-slate-100 text-[11px] font-semibold text-slate-700">
+              <div className="flex items-center gap-2 pt-1.5 border-t border-slate-200/70 text-[11px] font-semibold text-slate-700">
                 <JeeShapeIcon type="ANSWERED_AND_MARKED_FOR_REVIEW" text={String(activeSectionStats.answeredMarked)} size="w-7 h-7" />
                 <span>Answered & Marked (Evaluated)</span>
               </div>
             </div>
 
-            <div className="bg-[#1e3a8a] text-white px-3 py-1.5 rounded text-xs font-bold flex items-center justify-between">
+            <div className="bg-[#1e3a8a]/92 text-white px-3 py-1.5 rounded-lg text-xs font-bold flex items-center justify-between">
               <span className="truncate">{activeSubject}</span>
               <span className="text-[11px] text-blue-200 tabular-nums">{activeSubjectQuestions.length} Qs</span>
             </div>
 
-            <div className="flex-1 overflow-y-auto bg-white p-3 rounded-lg border border-slate-200 min-h-[160px]">
+            <div data-glass-skip="" className="flex-1 overflow-y-auto bg-white/95 p-3 rounded-xl border border-slate-200/80 min-h-[160px]">
               <div className="grid grid-cols-5 gap-2">
                 {activeSubjectQuestions.map((q, qIdx) => {
                   const st = responses[q.id]?.state || 'NOT_VISITED';
@@ -1473,21 +1503,22 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
               </div>
             </div>
 
-            <button
-              type="button"
+            <GlassButton
+              size="md"
+              material="tinted"
               onClick={() => setIsSubmitModalOpen(true)}
-              className="w-full py-2.5 bg-red-600 hover:bg-red-700 text-white font-bold text-xs rounded-lg transition-colors cursor-pointer"
+              className="w-full bg-red-600 text-white"
             >
               Submit Examination
-            </button>
+            </GlassButton>
           </aside>
         )}
       </div>
 
       {/* Submit Confirmation Modal */}
       {isSubmitModalOpen && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-50 p-4" role="dialog" aria-modal="true">
-          <div className="bg-white rounded-xl border border-slate-200 shadow-2xl max-w-xl w-full p-6 space-y-4 text-slate-900">
+        <div className="fixed inset-0 bg-black/45 backdrop-blur-sm flex items-center justify-center z-50 p-4" role="dialog" aria-modal="true">
+          <div className="bg-white/95 rounded-2xl border border-white/80 shadow-2xl max-w-xl w-full p-6 space-y-4 text-slate-900 view-smooth-enter">
             <h3 className="text-base font-bold flex items-center gap-2">
               <CheckCircle className="w-5 h-5 text-emerald-600" />
               Confirm Examination Submission
@@ -1544,24 +1575,26 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
                 </GlassSlideToConfirm>
               </div>
               <div className="flex items-center justify-between gap-2.5 pt-1">
-                <button
-                  type="button"
+                <GlassButton
+                  size="sm"
+                  material="tinted"
                   onClick={() => setIsSubmitModalOpen(false)}
-                  className="px-4 py-2 border border-slate-300 hover:bg-slate-100 text-slate-700 font-semibold text-xs rounded-lg cursor-pointer"
+                  className="bg-slate-200/90 text-slate-800"
                 >
                   Return to Exam
-                </button>
-                <button
-                  type="button"
+                </GlassButton>
+                <GlassButton
+                  size="sm"
+                  material="tinted"
                   data-testid="cbt-confirm-submit-btn"
                   onClick={() => {
                     setIsSubmitModalOpen(false);
                     executeSubmission();
                   }}
-                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-lg cursor-pointer"
+                  className="bg-emerald-600 text-white"
                 >
                   Confirm Submit
-                </button>
+                </GlassButton>
               </div>
             </div>
           </div>
@@ -1570,27 +1603,29 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
 
       {/* Custom Iframe-Safe Pause & Exit Modal (replaces window.confirm) */}
       {isExitModalOpen && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-50 p-4" role="dialog" aria-modal="true">
-          <div className="bg-white rounded-xl border border-slate-200 shadow-2xl max-w-md w-full p-6 space-y-4 text-slate-900">
+        <div className="fixed inset-0 bg-black/45 backdrop-blur-sm flex items-center justify-center z-50 p-4" role="dialog" aria-modal="true">
+          <div className="bg-white/95 rounded-2xl border border-white/80 shadow-2xl max-w-md w-full p-6 space-y-4 text-slate-900 view-smooth-enter">
             <h3 className="text-base font-bold">Pause Exam and Exit?</h3>
             <p className="text-xs text-slate-600 leading-relaxed">
               Your responses, remaining time, and question-level telemetry have been saved to IndexedDB. You can resume this exact session anytime from the portal.
             </p>
             <div className="flex justify-end gap-2.5 pt-2">
-              <button
-                type="button"
+              <GlassButton
+                size="sm"
+                material="tinted"
                 onClick={handleStayInExam}
-                className="px-4 py-2 border border-slate-300 hover:bg-slate-100 text-slate-700 font-semibold text-xs rounded-lg cursor-pointer"
+                className="bg-slate-200/90 text-slate-800"
               >
                 Stay in Exam
-              </button>
-              <button
-                type="button"
+              </GlassButton>
+              <GlassButton
+                size="sm"
+                material="tinted"
                 onClick={handleConfirmPauseAndExit}
-                className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-lg cursor-pointer"
+                className="bg-slate-900 text-white"
               >
-                Pause & Exit
-              </button>
+                Pause &amp; Exit
+              </GlassButton>
             </div>
           </div>
         </div>
@@ -1598,20 +1633,20 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
 
       {/* Full Question Paper Modal */}
       {isQuestionPaperModalOpen && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-50 p-4" role="dialog" aria-modal="true">
-          <div className="bg-white rounded-xl border border-slate-200 shadow-2xl max-w-4xl w-full max-h-[85vh] flex flex-col text-slate-900">
-            <div className="px-5 py-3.5 bg-slate-900 text-white flex justify-between items-center rounded-t-xl">
+        <div className="fixed inset-0 bg-black/45 backdrop-blur-sm flex items-center justify-center z-50 p-4" role="dialog" aria-modal="true">
+          <div className="bg-white/95 rounded-2xl border border-white/80 shadow-2xl max-w-4xl w-full max-h-[85vh] flex flex-col text-slate-900 view-smooth-enter">
+            <div className="px-5 py-3 bg-slate-900 text-white flex justify-between items-center rounded-t-xl">
               <h3 className="text-sm font-bold">Question Paper — {test.name}</h3>
-              <button
-                type="button"
+              <GlassButton
+                size="sm"
+                material="tinted"
+                icon={<X />}
                 onClick={() => setIsQuestionPaperModalOpen(false)}
                 aria-label="Close question paper"
-                className="p-1 hover:bg-slate-800 rounded text-slate-400 hover:text-white cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
+                className="bg-slate-700/90 text-white"
+              />
             </div>
-            <div className="flex-1 overflow-y-auto p-6 space-y-6 bg-slate-50">
+            <div data-glass-skip="" className="flex-1 overflow-y-auto p-6 space-y-6 bg-slate-50">
               {subjects.map((sub) => (
                 <div key={sub} className="space-y-4">
                   <h4 className="text-xs font-bold text-blue-800 bg-blue-50 border border-blue-200 px-3 py-1.5 rounded">
@@ -1642,13 +1677,14 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
               ))}
             </div>
             <div className="px-5 py-3 bg-slate-100 border-t border-slate-200 flex justify-end">
-              <button
-                type="button"
+              <GlassButton
+                size="sm"
+                material="tinted"
                 onClick={() => setIsQuestionPaperModalOpen(false)}
-                className="px-5 py-2 bg-[#1e3a8a] text-white text-xs font-bold rounded-lg cursor-pointer"
+                className="bg-[#1e3a8a] text-white"
               >
                 Close
-              </button>
+              </GlassButton>
             </div>
           </div>
         </div>
@@ -1656,18 +1692,18 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
 
       {/* Instructions Reference Modal */}
       {isInstructionsModalOpen && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-50 p-4" role="dialog" aria-modal="true">
-          <div className="bg-white rounded-xl border border-slate-200 shadow-2xl max-w-2xl w-full p-6 space-y-4 text-slate-900">
+        <div className="fixed inset-0 bg-black/45 backdrop-blur-sm flex items-center justify-center z-50 p-4" role="dialog" aria-modal="true">
+          <div className="bg-white/95 rounded-2xl border border-white/80 shadow-2xl max-w-2xl w-full p-6 space-y-4 text-slate-900 view-smooth-enter">
             <div className="flex justify-between items-center border-b border-slate-200 pb-3">
               <h3 className="text-sm font-bold">{examConfig.examLabel} Rules & Marking</h3>
-              <button
-                type="button"
+              <GlassButton
+                size="sm"
+                material="tinted"
+                icon={<X />}
                 onClick={() => setIsInstructionsModalOpen(false)}
                 aria-label="Close instructions"
-                className="p-1 hover:bg-slate-100 rounded text-slate-500 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
+                className="bg-slate-200/90 text-slate-700"
+              />
             </div>
             <div className="text-xs text-slate-700 space-y-2.5 leading-relaxed">
               <p><strong>Duration:</strong> {examConfig.durationMinutes} minutes</p>
@@ -1676,13 +1712,14 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
               {examConfig.sectionalRulesNote && <p><strong>Notes:</strong> {examConfig.sectionalRulesNote}</p>}
             </div>
             <div className="flex justify-end pt-2">
-              <button
-                type="button"
+              <GlassButton
+                size="sm"
+                material="tinted"
                 onClick={() => setIsInstructionsModalOpen(false)}
-                className="px-5 py-2 bg-[#1e3a8a] text-white text-xs font-bold rounded-lg cursor-pointer"
+                className="bg-[#1e3a8a] text-white"
               >
                 Close
-              </button>
+              </GlassButton>
             </div>
           </div>
         </div>

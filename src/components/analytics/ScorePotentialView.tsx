@@ -66,7 +66,8 @@ export const ScorePotentialView: React.FC<ScorePotentialViewProps> = ({ analytic
             </div>
             <GlassButton
               size="sm"
-              material="clear"
+              material="tinted"
+              className="bg-[var(--glass-btn-surface)] text-[var(--label)]"
               icon={<RotateCcw />}
               iconPosition="start"
               onClick={() => {

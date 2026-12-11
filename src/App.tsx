@@ -27,10 +27,11 @@ import { CbtExamEngine } from './components/CbtExamEngine';
 import { AttemptReview } from './components/AttemptReview';
 import { AnalyticsDashboard } from './components/AnalyticsDashboard';
 import { PromptGeneratorModal } from './components/PromptGeneratorModal';
+import { SwastikaLogo8Bit } from './components/SwastikaLogo8Bit';
+import { TaskbarGhibliCat } from './components/TaskbarGhibliCat';
 
 // Liquid Glass UI (verbatim registry components, customized only via props & classes)
 import {
-  GlassActionButton,
   GlassButton,
   GlassButtonGroup,
   GlassButtonGroupItem,
@@ -75,9 +76,25 @@ import {
   Sparkles,
 } from 'lucide-react';
 
+function useMediaMatch(query: string): boolean {
+  const [matches, setMatches] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.matchMedia(query).matches : true
+  );
+  useEffect(() => {
+    const mql = window.matchMedia(query);
+    const onChange = (e: MediaQueryListEvent) => setMatches(e.matches);
+    setMatches(mql.matches);
+    mql.addEventListener('change', onChange);
+    return () => mql.removeEventListener('change', onChange);
+  }, [query]);
+  return matches;
+}
+
 export default function App() {
   // Follow OS light/dark appearance automatically (Apple HIG Dark Mode discipline)
   useSystemAppearance();
+  const isLgViewport = useMediaMatch('(min-width: 1024px)');
+  const isMdViewport = useMediaMatch('(min-width: 768px)');
 
   const [tests, setTests] = useState<Test[]>([]);
   const [attempts, setAttempts] = useState<Attempt[]>([]);
@@ -99,10 +116,10 @@ export default function App() {
   const [promptModalOpen, setPromptModalOpen] = useState(false);
   const [promptDefaultPreset, setPromptDefaultPreset] = useState<ExamPreset>('jee-main');
 
-  // Liquid Glass workspace preferences (respects prefers-reduced-motion automatically in CSS)
+  // Liquid Glass workspace preferences (defaults to quick tempo for ultra-smooth, low-latency response)
   const [motionTempo, setMotionTempo] = useState<GlassTempo>(() => {
     const saved = localStorage.getItem('jee_cbt_glass_tempo');
-    return saved === 'quick' ? 'quick' : 'default';
+    return saved === 'default' ? 'default' : 'quick';
   });
   const [ambientBackdrop, setAmbientBackdrop] = useState<boolean>(() => {
     return localStorage.getItem('jee_cbt_ambient_glass') !== 'false';
@@ -113,6 +130,7 @@ export default function App() {
   const [testToDelete, setTestToDelete] = useState<string | null>(null);
 
   const backupInputRef = useRef<HTMLInputElement>(null);
+  const taskbarRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setGlassTempo(motionTempo);
@@ -305,27 +323,6 @@ export default function App() {
     }
   };
 
-  const handleDeploySnapshot = useCallback(async () => {
-    const [snapshotJson] = await Promise.all([
-      exportDatabaseState(),
-      new Promise<void>((resolve) => window.setTimeout(resolve, 1200)),
-    ]);
-    const submittedTotal = attempts.filter((a) => a.isSubmitted).length;
-    localStorage.setItem(
-      'jee_cbt_last_deploy',
-      JSON.stringify({
-        deployedAt: Date.now(),
-        testsCount: tests.length,
-        submittedAttemptsCount: submittedTotal,
-        payloadBytes: snapshotJson.length,
-      })
-    );
-    showNotification(
-      'success',
-      `Deployed ${tests.length} exam papers and ${submittedTotal} analyzed attempts.`
-    );
-  }, [attempts, tests.length, showNotification]);
-
   const handleImportBackup = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
       const file = e.target.files[0];
@@ -346,9 +343,10 @@ export default function App() {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen apple-workspace-canvas flex items-center justify-center p-4">
-        <div className="flex flex-col items-center gap-3">
-          <div className="w-8 h-8 border-2 border-[var(--accent)] border-t-transparent rounded-full animate-spin" />
+      <div className="relative min-h-screen flex items-center justify-center p-4">
+        <div className="glass-ambient-layer" data-glass-skip="" aria-hidden="true" />
+        <div className="relative z-10 apple-card px-8 py-6 flex flex-col items-center gap-3">
+          <SwastikaLogo8Bit size={44} />
           <p className="text-[13px] font-medium text-[var(--label-2)]">
             Loading CBT Engine &amp; Local Telemetry…
           </p>
@@ -357,12 +355,13 @@ export default function App() {
     );
   }
 
-  // Fullscreen distraction-free CBT Exam Engine (preserves official NTA exam surface)
+  // Fullscreen distraction-free CBT Exam Engine (translucent frosted exam shell)
   if (examTest && examScheme && examConfig && examCandidateName && !activeReviewAttempt) {
     return (
-      <div className="min-h-screen bg-[#f2f2f7] p-2 md:p-4 flex flex-col items-center justify-center">
+      <div className="relative min-h-screen p-2 md:p-4 flex flex-col items-center justify-center">
+        <div className="glass-ambient-layer" data-glass-skip="" aria-hidden="true" />
         <GlassToaster title="JEE CBT Atlas" offset={64} />
-        <div className="w-full max-w-[1440px]">
+        <div className="relative z-10 w-full max-w-[1440px]">
           <CbtExamEngine
             test={examTest}
             markingScheme={examScheme}
@@ -388,13 +387,16 @@ export default function App() {
 
   return (
     <div
-      className={`min-h-screen text-[var(--label)] flex flex-col font-sans ${
-        ambientBackdrop ? 'apple-workspace-canvas' : 'bg-[var(--bg-grouped)]'
-      }`}
+      className="relative min-h-screen text-[var(--label)] flex flex-col font-sans"
       id="app-portal-wrapper"
     >
-      {/* Root Liquid Glass Toast Stack (offset below floating top chrome) */}
-      <GlassToaster title="JEE CBT Atlas" offset={80} />
+      {/* Fixed Studio Ambient Atmospheric Backdrop (GPU-composited, zero repaint) */}
+      {ambientBackdrop && (
+        <div className="glass-ambient-layer" data-glass-skip="" aria-hidden="true" />
+      )}
+
+      {/* Root Liquid Glass Toast Stack (offset below floating top taskbar) */}
+      <GlassToaster title="JEE CBT Atlas" offset={110} />
 
       {/* Hidden File Input for Backup Import */}
       <input
@@ -406,25 +408,30 @@ export default function App() {
         aria-label="Import backup file"
       />
 
-      {/* Functional Layer: Floating Liquid Glass Top Toolbar + Scroll Edge Effect */}
-      <header className="sticky top-0 z-40 pt-[max(10px,env(safe-area-inset-top))] pb-2 px-3 sm:px-6 pointer-events-none">
-        {/* Soft Scroll Edge Fade beneath floating toolbar (Apple HIG Scroll Edge Effect) */}
-        <div className="apple-scroll-edge-top absolute inset-x-0 top-0 h-24 -z-10" aria-hidden="true" />
+      {/* Functional Layer: Floating Liquid Glass Top Taskbar + 3D Ghibli Cat Mascot */}
+      <header className="sticky top-0 z-40 pt-[max(50px,env(safe-area-inset-top))] pb-2 px-3 sm:px-6 pointer-events-none">
+        {/* Soft Scroll Edge Fade beneath floating toolbar */}
+        <div className="apple-scroll-edge-top absolute inset-x-0 top-0 h-36 -z-10" aria-hidden="true" />
 
-        <div className="max-w-[1440px] mx-auto pointer-events-auto">
+        <div ref={taskbarRef} className="relative max-w-[1440px] mx-auto pointer-events-auto">
+          {/* 3D Studio Ghibli Fat Cat Mascot roaming, sleeping & playing with taskbar icons */}
+          <TaskbarGhibliCat headerRef={taskbarRef} />
+
           <div className="apple-glass-chrome rounded-full px-3 sm:px-4 h-14 flex items-center justify-between gap-3">
-            {/* Zone 1: Brand Wordmark */}
+            {/* Zone 1: 8-bit Rotating Hindu Swastika Brand Wordmark */}
             <button
               type="button"
+              data-cat-toy="logo"
               onClick={() => {
                 setActiveReviewAttempt(null);
                 setActiveTab('analytics');
               }}
-              className="flex items-center gap-2.5 text-left cursor-pointer whitespace-nowrap group pl-1 rounded-full"
+              className="flex items-center gap-2.5 text-left cursor-pointer whitespace-nowrap group pl-0.5 rounded-full"
             >
-              <div className="w-8 h-8 rounded-[10px] bg-[var(--accent-fill)] text-white font-bold text-sm flex items-center justify-center tracking-tight shadow-xs group-hover:scale-[1.03] transition-transform">
-                Q
-              </div>
+              <SwastikaLogo8Bit
+                size={38}
+                className="group-hover:scale-[1.06] transition-transform duration-200"
+              />
               <div className="min-w-0">
                 <span className="text-[15px] font-semibold text-[var(--label)] tracking-[-0.015em] block leading-tight">
                   JEE CBT Atlas
@@ -435,15 +442,15 @@ export default function App() {
               </div>
             </button>
 
-            {/* Zone 2: Wide Layout Primary Navigation (>= 900px / lg) */}
-            {!activeReviewAttempt && (
-              <nav aria-label="Primary navigation" className="hidden lg:block">
+            {/* Zone 2: Wide Layout Primary Navigation (>= 1024px / lg) */}
+            {!activeReviewAttempt && isLgViewport && (
+              <nav aria-label="Primary navigation" data-cat-toy="nav-tabs">
                 <GlassTabs
                   aria-label="Primary workspace view"
                   size="md"
                   value={activeTab}
                   onValueChange={(next) => setActiveTab(next)}
-                  highlightClassName="bg-[var(--bg-cell)] dark:bg-[var(--bg-elevated)] shadow-xs"
+                  highlightClassName="bg-[var(--bg-elevated)] shadow-xs"
                   options={[
                     {
                       value: 'analytics',
@@ -474,13 +481,20 @@ export default function App() {
               </nav>
             )}
 
-            {/* Zone 3: Grouped Liquid Glass Utilities + Single Prominent Tinted Deploy Action */}
+            {/* Zone 3: Grouped Liquid Glass Utilities (GPU-accelerated tinted glass) */}
             <div className="flex items-center gap-2 shrink-0">
               {/* Desktop & Tablet (>= md) Grouped Utilities */}
-              <div className="hidden md:flex items-center">
-                <GlassButtonGroup size="md" material="clear" aria-label="Workspace utilities">
+              {isMdViewport ? (
+              <div className="flex items-center" data-cat-toy="utilities">
+                <GlassButtonGroup
+                  size="md"
+                  material="tinted"
+                  className="bg-[var(--glass-btn-surface)] text-[var(--label)]"
+                  aria-label="Workspace utilities"
+                >
                   <GlassButtonGroupItem
                     data-testid="open-prompt-generator-header"
+                    data-cat-toy="prompt"
                     aria-label="Open PDF to LaTeX prompt generator"
                     onClick={() => handleOpenPromptGenerator('jee-main')}
                   >
@@ -490,6 +504,7 @@ export default function App() {
                   <GlassButtonGroupSeparator />
                   <GlassButtonGroupItem
                     reveal="Export"
+                    data-cat-toy="export"
                     aria-label="Export local backup"
                     onClick={handleExportBackup}
                   >
@@ -549,14 +564,15 @@ export default function App() {
                   </GlassMenu>
                 </GlassButtonGroup>
               </div>
-
-              {/* Compact Mobile (< md) Single Preferences Menu Trigger */}
-              <div className="flex md:hidden items-center">
+              ) : (
+              /* Compact Mobile (< md) Single Preferences Menu Trigger */
+              <div className="flex items-center">
                 <GlassMenu>
                   <GlassMenuTrigger asChild>
                     <GlassButton
                       size="sm"
-                      material="clear"
+                      material="tinted"
+                      className="bg-[var(--glass-btn-surface)] text-[var(--label)]"
                       icon={<SlidersHorizontal />}
                       aria-label="Workspace utilities and preferences"
                     />
@@ -597,29 +613,14 @@ export default function App() {
                   </GlassMenuContent>
                 </GlassMenu>
               </div>
-
-              {/* Single Prominent Tinted Primary Action (Apple HIG max 1-2 per view, WCAG >= 4.5:1) */}
-              <GlassActionButton
-                data-testid="glass-deploy-btn"
-                size="sm"
-                material="tinted"
-                className="bg-[var(--accent-fill)] text-white min-w-[116px]"
-                pendingLabel="Deploying…"
-                successLabel="Deployed"
-                errorLabel="Deploy failed"
-                sweep={{ from: 'center', colors: ['#004099', '#005ec4', '#0071ec', '#0974df'] }}
-                onAction={handleDeploySnapshot}
-                onActionError={() => showNotification('error', 'Deployment failed. Please try again.')}
-              >
-                Deploy
-              </GlassActionButton>
+              )}
             </div>
           </div>
         </div>
       </header>
 
       {/* Main Content Layer Workspace */}
-      <main className="flex-1 pt-3 pb-28 lg:pb-10 px-4 sm:px-6">
+      <main data-glass-skip="" className="relative z-10 flex-1 pt-3 pb-28 lg:pb-10 px-4 sm:px-6">
         <div className="max-w-[1440px] mx-auto space-y-5">
           {pausedAttempt && !activeReviewAttempt && (
             <div
@@ -654,7 +655,8 @@ export default function App() {
                 </GlassButton>
                 <GlassButton
                   size="sm"
-                  material="clear"
+                  material="tinted"
+                  className="bg-[var(--glass-btn-surface)] text-[var(--label)]"
                   onClick={() => setAttemptToDelete(pausedAttempt.id)}
                 >
                   Discard
@@ -664,91 +666,103 @@ export default function App() {
           )}
 
           {activeReviewAttempt ? (
-            <AttemptReview
-              attempt={activeReviewAttempt}
-              testQuestions={
-                tests.find((t) => t.id === activeReviewAttempt.testId)?.questions || []
-              }
-              onReviewUpdated={(updated) => {
-                setActiveReviewAttempt(updated);
-                handleAttemptUpdated(updated);
-              }}
-              onClose={() => {
-                setActiveReviewAttempt(null);
-                setActiveTab('analytics');
-              }}
-            />
+            <div key="view-review" className="view-smooth-enter">
+              <AttemptReview
+                attempt={activeReviewAttempt}
+                testQuestions={
+                  tests.find((t) => t.id === activeReviewAttempt.testId)?.questions || []
+                }
+                onReviewUpdated={(updated) => {
+                  setActiveReviewAttempt(updated);
+                  handleAttemptUpdated(updated);
+                }}
+                onClose={() => {
+                  setActiveReviewAttempt(null);
+                  setActiveTab('analytics');
+                }}
+              />
+            </div>
           ) : activeTab === 'arena' ? (
-            <UploadManager
-              onTestLoaded={handleTestLoaded}
-              existingTests={tests}
-              onSelectExistingTest={handleSelectExistingTest}
-              onDeleteTest={(id) => setTestToDelete(id)}
-              onOpenPromptGenerator={handleOpenPromptGenerator}
-              onNotify={showNotification}
-            />
+            <div key="view-arena" className="view-smooth-enter">
+              <UploadManager
+                onTestLoaded={handleTestLoaded}
+                existingTests={tests}
+                onSelectExistingTest={handleSelectExistingTest}
+                onDeleteTest={(id) => setTestToDelete(id)}
+                onOpenPromptGenerator={handleOpenPromptGenerator}
+                onNotify={showNotification}
+              />
+            </div>
           ) : (
-            <AnalyticsDashboard
-              attempts={attempts}
-              tests={tests}
-              initialSelectedAttemptId={latestSubmittedAttemptId}
-              onReviewAttempt={(att) => setActiveReviewAttempt(att)}
-              onDeleteAttempt={(id) => setAttemptToDelete(id)}
-              onLaunchPractice={() => setActiveTab('arena')}
-              onAttemptUpdated={handleAttemptUpdated}
-              onReportDownloaded={(filename) =>
-                showNotification('success', `Downloaded analysis report: ${filename}`)
-              }
-            />
+            <div key="view-analytics" className="view-smooth-enter">
+              <AnalyticsDashboard
+                attempts={attempts}
+                tests={tests}
+                initialSelectedAttemptId={latestSubmittedAttemptId}
+                onReviewAttempt={(att) => setActiveReviewAttempt(att)}
+                onDeleteAttempt={(id) => setAttemptToDelete(id)}
+                onLaunchPractice={() => setActiveTab('arena')}
+                onAttemptUpdated={handleAttemptUpdated}
+                onReportDownloaded={(filename) =>
+                  showNotification('success', `Downloaded analysis report: ${filename}`)
+                }
+              />
+            </div>
           )}
         </div>
       </main>
 
-      {/* Functional Layer: Narrow Viewport (< 900px) Floating Liquid Glass Bottom Tab Bar */}
-      {!activeReviewAttempt && (
-        <div className="lg:hidden fixed inset-x-0 bottom-0 z-40 pointer-events-none pb-[max(12px,env(safe-area-inset-bottom))] pt-4 px-4">
+      {/* Functional Layer: Narrow Viewport (< 1024px) Floating Liquid Glass Bottom Tab Bar */}
+      {!activeReviewAttempt && !isLgViewport && (
+        <div className="fixed inset-x-0 bottom-0 z-40 pointer-events-none pb-[max(12px,env(safe-area-inset-bottom))] pt-4 px-4">
           <div className="apple-scroll-edge-bottom absolute inset-x-0 bottom-0 h-24 -z-10" aria-hidden="true" />
           <nav
             aria-label="Mobile navigation"
-            className="apple-tabbar max-w-sm mx-auto p-1.5 grid grid-cols-3 gap-1 pointer-events-auto"
+            className="apple-tabbar max-w-sm mx-auto p-1.5 grid grid-cols-3 gap-1.5 pointer-events-auto"
           >
-            <button
-              type="button"
+            <GlassButton
               data-testid="mobile-tab-analytics"
-              onClick={() => setActiveTab('analytics')}
+              size="sm"
+              material="tinted"
               aria-current={activeTab === 'analytics' ? 'page' : undefined}
-              className={`min-h-[44px] rounded-full flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors cursor-pointer ${
+              icon={<BarChart3 />}
+              iconPosition="start"
+              onClick={() => setActiveTab('analytics')}
+              className={`w-full min-h-[42px] text-[12px] font-semibold ${
                 activeTab === 'analytics'
-                  ? 'bg-[var(--accent-tint)] text-[var(--accent-text)]'
-                  : 'text-[var(--label-2)] hover:text-[var(--label)]'
+                  ? 'bg-[var(--accent-fill)] text-white'
+                  : 'bg-[var(--glass-btn-surface)] text-[var(--label)]'
               }`}
             >
-              <BarChart3 className="w-4 h-4" />
-              <span>Analysis</span>
-            </button>
-            <button
-              type="button"
+              Analysis
+            </GlassButton>
+            <GlassButton
               data-testid="mobile-tab-arena"
-              onClick={() => setActiveTab('arena')}
+              size="sm"
+              material="tinted"
               aria-current={activeTab === 'arena' ? 'page' : undefined}
-              className={`min-h-[44px] rounded-full flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors cursor-pointer ${
+              icon={<FileCode2 />}
+              iconPosition="start"
+              onClick={() => setActiveTab('arena')}
+              className={`w-full min-h-[42px] text-[12px] font-semibold ${
                 activeTab === 'arena'
-                  ? 'bg-[var(--accent-tint)] text-[var(--accent-text)]'
-                  : 'text-[var(--label-2)] hover:text-[var(--label)]'
+                  ? 'bg-[var(--accent-fill)] text-white'
+                  : 'bg-[var(--glass-btn-surface)] text-[var(--label)]'
               }`}
             >
-              <FileCode2 className="w-4 h-4" />
-              <span>Arena</span>
-            </button>
-            <button
-              type="button"
+              Arena
+            </GlassButton>
+            <GlassButton
               data-testid="mobile-tab-prompt"
+              size="sm"
+              material="tinted"
+              icon={<Wand2 />}
+              iconPosition="start"
               onClick={() => handleOpenPromptGenerator('jee-main')}
-              className="min-h-[44px] rounded-full flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold text-[var(--label-2)] hover:text-[var(--label)] transition-colors cursor-pointer"
+              className="w-full min-h-[42px] text-[12px] font-semibold bg-[var(--glass-btn-surface)] text-[var(--label)]"
             >
-              <Wand2 className="w-4 h-4" />
-              <span>Prompt</span>
-            </button>
+              Prompt
+            </GlassButton>
           </nav>
         </div>
       )}

@@ -6,7 +6,6 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import {
   ArrowLeft,
-  ChevronRight,
   LayoutGrid,
   TrendingUp,
   Sparkles,
@@ -98,6 +97,17 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
   onAttemptUpdated,
   onReportDownloaded,
 }) => {
+  const [isDesktop, setIsDesktop] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : true
+  );
+  useEffect(() => {
+    const mql = window.matchMedia('(min-width: 1024px)');
+    const onChange = (e: MediaQueryListEvent) => setIsDesktop(e.matches);
+    setIsDesktop(mql.matches);
+    mql.addEventListener('change', onChange);
+    return () => mql.removeEventListener('change', onChange);
+  }, []);
+
   const submittedAttempts = useMemo(
     () => attempts.filter((a) => a.isSubmitted),
     [attempts]
@@ -215,8 +225,9 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
 
   return (
     <div className="flex flex-col lg:flex-row gap-5 items-start">
-      {/* Compact Narrow Viewport (< 900px) Header + Horizontal Section Switcher */}
-      <div className="lg:hidden w-full space-y-3">
+      {/* Compact Narrow Viewport (< 1024px) Header + Horizontal Section Switcher */}
+      {!isDesktop && (
+      <div className="w-full space-y-3">
         <div className="apple-card p-4 space-y-3">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
@@ -227,7 +238,12 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
                 {analytics.testName}
               </p>
             </div>
-            <GlassButtonGroup size="sm" material="clear" aria-label="Attempt actions">
+            <GlassButtonGroup
+              size="sm"
+              material="tinted"
+              className="bg-[var(--glass-btn-surface)] text-[var(--label)]"
+              aria-label="Attempt actions"
+            >
               <GlassButtonGroupItem
                 aria-label="Export HTML report"
                 onClick={handleDownloadReport}
@@ -307,28 +323,31 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
             const Icon = item.icon;
             const isActive = activeSection === item.id;
             return (
-              <button
+              <GlassButton
                 key={item.id}
-                type="button"
+                size="sm"
+                material="tinted"
                 aria-current={isActive ? 'page' : undefined}
                 onClick={() => setActiveSection(item.id)}
-                className={`min-h-[44px] px-3.5 rounded-full text-[13px] font-semibold flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer whitespace-nowrap border ${
+                icon={<Icon />}
+                iconPosition="start"
+                className={`min-h-[40px] shrink-0 whitespace-nowrap font-semibold ${
                   isActive
-                    ? 'bg-[var(--accent-fill)] text-white border-transparent'
-                    : 'bg-[var(--bg-cell)] text-[var(--label)] border-[var(--separator)] hover:bg-[var(--bg-cell-hover)]'
+                    ? 'bg-[var(--accent-fill)] text-white'
+                    : 'bg-[var(--glass-btn-surface)] text-[var(--label)]'
                 }`}
               >
-                <Icon className="w-4 h-4 shrink-0" />
-                <span>{item.shortLabel}</span>
-              </button>
+                {item.shortLabel}
+              </GlassButton>
             );
           })}
         </nav>
       </div>
+      )}
 
-      {/* Wide Viewport (>= 900px / lg) Collapsible macOS-Style Apple Sidebar */}
-      {sidebarOpen ? (
-        <aside className="hidden lg:block w-[276px] shrink-0 apple-card p-4 space-y-4 sticky top-[78px]">
+      {/* Wide Viewport (>= 1024px / lg) Collapsible macOS-Style Apple Sidebar */}
+      {isDesktop && (sidebarOpen ? (
+        <aside className="block w-[276px] shrink-0 apple-card p-4 space-y-4 sticky top-[116px]">
           <div className="space-y-3">
             {/* macOS Sidebar Title Row + Compact Collapse/More Controls */}
             <div className="flex items-start justify-between gap-2">
@@ -340,7 +359,12 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
                   {analytics.testName}
                 </p>
               </div>
-              <GlassButtonGroup size="sm" material="clear" aria-label="Sidebar controls" className="shrink-0">
+              <GlassButtonGroup
+                size="sm"
+                material="tinted"
+                aria-label="Sidebar controls"
+                className="shrink-0 bg-[var(--glass-btn-surface)] text-[var(--label)]"
+              >
                 <GlassButtonGroupItem
                   aria-label="Hide analysis sidebar"
                   title="Hide Sidebar"
@@ -389,24 +413,24 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
             <div className="grid grid-cols-2 gap-2">
               <GlassButton
                 size="sm"
-                material="clear"
+                material="tinted"
                 data-testid="download-report-btn"
                 icon={<Download />}
                 iconPosition="start"
                 onClick={handleDownloadReport}
                 title="Export self-contained HTML analysis report"
-                className="w-full justify-center"
+                className="w-full justify-center bg-[var(--glass-btn-surface)] text-[var(--label)]"
               >
                 Export
               </GlassButton>
               <GlassButton
                 size="sm"
-                material="clear"
+                material="tinted"
                 icon={<BookOpen />}
                 iconPosition="start"
                 onClick={() => onReviewAttempt(activeAttempt)}
                 title="View full solutions and official answer key"
-                className="w-full justify-center"
+                className="w-full justify-center bg-[var(--glass-btn-surface)] text-[var(--label)]"
               >
                 Solutions
               </GlassButton>
@@ -457,38 +481,30 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
             />
           </div>
 
-          {/* 7 Apple HIG Sidebar Section Rows */}
-          <nav aria-label="Test analysis sections" className="space-y-0.5 pt-1">
+          {/* 7 Liquid Glass Sidebar Section Options */}
+          <nav aria-label="Test analysis sections" className="space-y-1.5 pt-1">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const isActive = activeSection === item.id;
               return (
-                <button
+                <GlassButton
                   key={item.id}
-                  type="button"
+                  size="sm"
+                  material="tinted"
+                  tempo="quick"
+                  icon={<Icon />}
+                  iconPosition="start"
                   data-testid={`nav-section-${item.id}`}
                   aria-current={isActive ? 'page' : undefined}
                   onClick={() => setActiveSection(item.id)}
-                  className={`apple-sidebar-item w-full px-3 py-2 text-[14px] flex items-center justify-between cursor-pointer whitespace-nowrap ${
+                  className={`w-full justify-start rounded-xl px-3.5 min-h-[38px] text-[13px] whitespace-nowrap ${
                     isActive
-                      ? ''
-                      : 'text-[var(--label)] font-medium'
+                      ? 'bg-[var(--glass-btn-active)] text-[var(--accent-text)] font-semibold'
+                      : 'bg-[var(--glass-btn-subtle)] text-[var(--label)] font-medium'
                   }`}
                 >
-                  <span className="flex items-center gap-2.5 min-w-0">
-                    <Icon
-                      className={`w-4 h-4 shrink-0 ${
-                        isActive ? 'text-[var(--accent-text)]' : 'text-[var(--label-2)]'
-                      }`}
-                    />
-                    <span className="truncate">{item.label}</span>
-                  </span>
-                  <ChevronRight
-                    className={`w-3.5 h-3.5 shrink-0 ${
-                      isActive ? 'text-[var(--accent-text)]' : 'text-[var(--label-3)]'
-                    }`}
-                  />
-                </button>
+                  {item.label}
+                </GlassButton>
               );
             })}
           </nav>
@@ -509,10 +525,11 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
           </div>
         </aside>
       ) : (
-        <div className="hidden lg:flex sticky top-[78px] shrink-0">
+        <div className="flex sticky top-[116px] shrink-0">
           <GlassButton
             size="sm"
-            material="clear"
+            material="tinted"
+            className="bg-[var(--glass-btn-surface)] text-[var(--label)]"
             aria-label="Show analysis sidebar"
             title="Show Sidebar"
             data-testid="toggle-sidebar-btn"
@@ -520,40 +537,42 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
             icon={<PanelLeftOpen />}
           />
         </div>
-      )}
+      ))}
 
       {/* Right Main Analysis Workspace */}
       <section className="flex-1 min-w-0 w-full">
-        {activeSection === 'overview' && (
-          <OverviewView
-            analytics={analytics}
-            mode={viewMode}
-            onOpenShiftMatrix={() => setShiftMatrixOpen(true)}
-            onNavigateTab={(tab) => setActiveSection(tab as SectionKey)}
-          />
-        )}
-        {activeSection === 'performance' && (
-          <PerformanceView
-            analytics={analytics}
-            mode={viewMode}
-            onUpdateErrorTag={handleUpdateErrorTag}
-          />
-        )}
-        {activeSection === 'potential' && (
-          <ScorePotentialView analytics={analytics} mode={viewMode} />
-        )}
-        {activeSection === 'attempts' && (
-          <AttemptAnalysisView analytics={analytics} mode={viewMode} />
-        )}
-        {activeSection === 'time' && (
-          <TimeAnalysisView analytics={analytics} mode={viewMode} />
-        )}
-        {activeSection === 'difficulty' && (
-          <DifficultyView analytics={analytics} mode={viewMode} />
-        )}
-        {activeSection === 'movement' && (
-          <SubjectMovementView analytics={analytics} mode={viewMode} />
-        )}
+        <div key={activeSection} className="view-smooth-enter">
+          {activeSection === 'overview' && (
+            <OverviewView
+              analytics={analytics}
+              mode={viewMode}
+              onOpenShiftMatrix={() => setShiftMatrixOpen(true)}
+              onNavigateTab={(tab) => setActiveSection(tab as SectionKey)}
+            />
+          )}
+          {activeSection === 'performance' && (
+            <PerformanceView
+              analytics={analytics}
+              mode={viewMode}
+              onUpdateErrorTag={handleUpdateErrorTag}
+            />
+          )}
+          {activeSection === 'potential' && (
+            <ScorePotentialView analytics={analytics} mode={viewMode} />
+          )}
+          {activeSection === 'attempts' && (
+            <AttemptAnalysisView analytics={analytics} mode={viewMode} />
+          )}
+          {activeSection === 'time' && (
+            <TimeAnalysisView analytics={analytics} mode={viewMode} />
+          )}
+          {activeSection === 'difficulty' && (
+            <DifficultyView analytics={analytics} mode={viewMode} />
+          )}
+          {activeSection === 'movement' && (
+            <SubjectMovementView analytics={analytics} mode={viewMode} />
+          )}
+        </div>
       </section>
 
       {/* 2026 Shift Normalization & AIR Matrix Dialog */}

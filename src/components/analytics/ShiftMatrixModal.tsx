@@ -82,7 +82,7 @@ export const ShiftMatrixModal: React.FC<ShiftMatrixModalProps> = ({
                 <strong className="text-[var(--label)] tabular-nums">{JEE_2026_CANDIDATE_POOL.jan99Mean}</strong>{' '}
                 (Range {JEE_2026_CANDIDATE_POOL.jan99Range[0]}–{JEE_2026_CANDIDATE_POOL.jan99Range[1]}) · Highlighted row indicates your closest band.
               </p>
-              <div className="overflow-x-auto border border-[var(--separator)] rounded-xl bg-[var(--bg-cell)]">
+              <div className="glass-table-wrap overflow-x-auto">
                 <table className="w-full text-left border-collapse text-[12px] tabular-nums">
                   <thead>
                     <tr className="bg-[var(--bg-inset)] text-[var(--label-2)] border-b border-[var(--separator)]">
@@ -115,8 +115,8 @@ export const ShiftMatrixModal: React.FC<ShiftMatrixModalProps> = ({
                           }
                         >
                           <td
-                            className={`py-2 px-3 font-semibold sticky left-0 whitespace-nowrap ${
-                              isUserBand ? 'bg-[var(--bg-cell)]' : 'bg-[var(--bg-cell)]'
+                            className={`py-2 px-3 font-semibold sticky left-0 whitespace-nowrap backdrop-blur-md ${
+                              isUserBand ? 'bg-[var(--teal-tint)]' : 'bg-[var(--bg-cell)]'
                             }`}
                           >
                             {row.percentile.toFixed(row.percentile >= 99 ? 2 : 1)}%
@@ -156,7 +156,7 @@ export const ShiftMatrixModal: React.FC<ShiftMatrixModalProps> = ({
                 Session 2 (April 2026) saw a +21.3 mark jump in 99%ile mean ({JEE_2026_CANDIDATE_POOL.apr99Mean} marks, range{' '}
                 {JEE_2026_CANDIDATE_POOL.apr99Range[0]}–{JEE_2026_CANDIDATE_POOL.apr99Range[1]}). Combined 2026 mean: {JEE_2026_CANDIDATE_POOL.combined99Mean}.
               </p>
-              <div className="overflow-x-auto border border-[var(--separator)] rounded-xl bg-[var(--bg-cell)]">
+              <div className="glass-table-wrap overflow-x-auto">
                 <table className="w-full text-left border-collapse text-[12px] tabular-nums">
                   <thead>
                     <tr className="bg-[var(--bg-inset)] text-[var(--label-2)] border-b border-[var(--separator)]">
@@ -254,7 +254,7 @@ export const ShiftMatrixModal: React.FC<ShiftMatrixModalProps> = ({
                   <div className="text-[24px] font-bold text-[var(--teal)] mt-1 tabular-nums">93.4124%ile</div>
                 </div>
               </div>
-              <div className="overflow-x-auto border border-[var(--separator)] rounded-xl bg-[var(--bg-cell)]">
+              <div className="glass-table-wrap overflow-x-auto">
                 <table className="w-full text-left border-collapse text-[13px] tabular-nums">
                   <thead>
                     <tr className="bg-[var(--bg-inset)] text-[var(--label-2)] border-b border-[var(--separator)]">

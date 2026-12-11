@@ -31,8 +31,8 @@ export const DifficultyView: React.FC<DifficultyViewProps> = ({ analytics, mode 
   const isJee = analytics.examType === 'jee-main';
   const gridStroke = isDark ? 'rgba(235, 235, 245, 0.12)' : 'rgba(60, 60, 67, 0.14)';
   const axisTick = isDark ? 'rgba(235, 235, 245, 0.72)' : 'rgba(60, 60, 67, 0.78)';
-  const tooltipBg = isDark ? '#2c2c2e' : '#ffffff';
-  const tooltipBorder = isDark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(60, 60, 67, 0.18)';
+  const tooltipBg = isDark ? 'rgba(24, 30, 44, 0.84)' : 'rgba(255, 255, 255, 0.86)';
+  const tooltipBorder = isDark ? 'rgba(255, 255, 255, 0.18)' : 'rgba(60, 60, 67, 0.18)';
   const tooltipText = isDark ? '#ffffff' : '#000000';
 
   const chartData = analytics.difficultyBuckets.map((d) => ({
@@ -137,7 +137,7 @@ export const DifficultyView: React.FC<DifficultyViewProps> = ({ analytics, mode 
           </p>
         </div>
 
-        <div className="h-[270px] w-full">
+        <div data-glass-skip="" className="h-[270px] w-full">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={chartData} margin={{ top: 10, right: 20, bottom: 8, left: 0 }}>
               <CartesianGrid stroke={gridStroke} strokeDasharray="3 3" />
@@ -146,6 +146,8 @@ export const DifficultyView: React.FC<DifficultyViewProps> = ({ analytics, mode 
               <Tooltip
                 contentStyle={{
                   backgroundColor: tooltipBg,
+                  backdropFilter: 'blur(12px)',
+                  WebkitBackdropFilter: 'blur(12px)',
                   border: `1px solid ${tooltipBorder}`,
                   borderRadius: '12px',
                   fontSize: '12px',

@@ -46,8 +46,8 @@ export const TimeAnalysisView: React.FC<TimeAnalysisViewProps> = ({ analytics, m
     () => ({
       grid: isDark ? 'rgba(235, 235, 245, 0.12)' : 'rgba(60, 60, 67, 0.14)',
       axis: isDark ? 'rgba(235, 235, 245, 0.72)' : 'rgba(60, 60, 67, 0.78)',
-      tooltipBg: isDark ? '#2c2c2e' : '#ffffff',
-      tooltipBorder: isDark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(60, 60, 67, 0.18)',
+      tooltipBg: isDark ? 'rgba(24, 30, 44, 0.84)' : 'rgba(255, 255, 255, 0.86)',
+      tooltipBorder: isDark ? 'rgba(255, 255, 255, 0.18)' : 'rgba(60, 60, 67, 0.18)',
       tooltipText: isDark ? '#ffffff' : '#000000',
       correct: isDark ? '#30d158' : '#187932',
       incorrect: isDark ? '#ff6961' : '#d70015',
@@ -188,17 +188,17 @@ export const TimeAnalysisView: React.FC<TimeAnalysisViewProps> = ({ analytics, m
               </div>
               <div className="h-3 w-full rounded-full overflow-hidden flex bg-[var(--fill-2)]">
                 <div
-                  className="h-full transition-all"
+                  className="h-full transition-[width] duration-200"
                   style={{ width: `${row.correct}%`, backgroundColor: chartPalette.correct }}
                   title={`Correct: ${row.correct}%`}
                 />
                 <div
-                  className="h-full transition-all"
+                  className="h-full transition-[width] duration-200"
                   style={{ width: `${row.incorrect}%`, backgroundColor: chartPalette.incorrect }}
                   title={`Incorrect: ${row.incorrect}%`}
                 />
                 <div
-                  className="h-full transition-all"
+                  className="h-full transition-[width] duration-200"
                   style={{ width: `${row.unattempted}%`, backgroundColor: chartPalette.skipped }}
                   title={`Unattempted: ${row.unattempted}%`}
                 />
@@ -223,7 +223,7 @@ export const TimeAnalysisView: React.FC<TimeAnalysisViewProps> = ({ analytics, m
           </div>
         </div>
 
-        <div className="h-[270px] w-full">
+        <div data-glass-skip="" className="h-[270px] w-full">
           <ResponsiveContainer width="100%" height="100%">
             <ComposedChart data={analytics.intervals} margin={{ top: 10, right: 18, bottom: 8, left: 0 }}>
               <CartesianGrid stroke={chartPalette.grid} strokeDasharray="3 3" />
@@ -232,6 +232,8 @@ export const TimeAnalysisView: React.FC<TimeAnalysisViewProps> = ({ analytics, m
               <Tooltip
                 contentStyle={{
                   backgroundColor: chartPalette.tooltipBg,
+                  backdropFilter: 'blur(12px)',
+                  WebkitBackdropFilter: 'blur(12px)',
                   border: `1px solid ${chartPalette.tooltipBorder}`,
                   borderRadius: '12px',
                   fontSize: '12px',
@@ -304,7 +306,7 @@ export const TimeAnalysisView: React.FC<TimeAnalysisViewProps> = ({ analytics, m
           </div>
         </div>
 
-        <div className="h-[250px] w-full">
+        <div data-glass-skip="" className="h-[250px] w-full">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={perQuestionBars} margin={{ top: 8, right: 12, bottom: 8, left: 0 }}>
               <CartesianGrid stroke={chartPalette.grid} strokeDasharray="3 3" />
@@ -365,7 +367,8 @@ export const TimeAnalysisView: React.FC<TimeAnalysisViewProps> = ({ analytics, m
           </div>
           <GlassButton
             size="sm"
-            material="clear"
+            material="tinted"
+            className="bg-[var(--glass-btn-surface)] text-[var(--label)]"
             icon={<ArrowUpDown />}
             iconPosition="start"
             onClick={() => setSortBy((s) => (s === 'time_desc' ? 'qnum_asc' : 'time_desc'))}
@@ -374,7 +377,7 @@ export const TimeAnalysisView: React.FC<TimeAnalysisViewProps> = ({ analytics, m
           </GlassButton>
         </div>
 
-        <div className="overflow-x-auto max-h-[340px]">
+        <div data-glass-skip="" className="overflow-x-auto max-h-[340px]">
           <table className="w-full text-left border-collapse text-[13px] tabular-nums">
             <thead className="sticky top-0 bg-[var(--bg-inset)] z-10">
               <tr className="text-[var(--label-2)] border-b border-[var(--separator)]">

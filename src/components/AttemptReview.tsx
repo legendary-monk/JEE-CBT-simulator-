@@ -129,10 +129,11 @@ export const AttemptReview: React.FC<AttemptReviewProps> = ({
         <div className="flex items-center gap-3 min-w-0">
           <GlassButton
             size="sm"
-            material="clear"
+            material="tinted"
             icon={<ArrowLeft />}
             onClick={onClose}
             aria-label="Back to Test Analysis"
+            className="bg-[var(--glass-btn-surface)] text-[var(--label)]"
           />
           <div className="min-w-0">
             <h1 className="text-lg font-bold text-[var(--label)] truncate">Solution &amp; Response Sheet</h1>
@@ -168,7 +169,7 @@ export const AttemptReview: React.FC<AttemptReviewProps> = ({
             <span className="font-mono tabular-nums">{testQuestions.length} total</span>
           </div>
 
-          <div className="grid grid-cols-5 gap-2 max-h-[540px] overflow-y-auto pr-1">
+          <div data-glass-skip="" className="grid grid-cols-5 gap-2 max-h-[540px] overflow-y-auto pr-1">
             {filteredQuestions.map((q) => {
               const origIdx = testQuestions.findIndex((item) => item.id === q.id);
               const r = attempt.responses[q.id];
@@ -188,7 +189,7 @@ export const AttemptReview: React.FC<AttemptReviewProps> = ({
                   key={q.id}
                   type="button"
                   onClick={() => setSelectedQuestionId(q.id)}
-                  className={`aspect-square rounded-lg border text-xs font-mono font-semibold tabular-nums flex items-center justify-center transition-all cursor-pointer ${cls} ${
+                  className={`aspect-square rounded-lg border text-xs font-mono font-semibold tabular-nums flex items-center justify-center transition-[transform,background-color,border-color] duration-150 cursor-pointer ${cls} ${
                     isSel ? 'ring-2 ring-[var(--accent)] scale-105' : ''
                   }`}
                 >
@@ -294,18 +295,19 @@ export const AttemptReview: React.FC<AttemptReviewProps> = ({
                     {ERROR_TAG_OPTIONS.map((opt) => {
                       const active = currentResponse.errorTag === opt.value;
                       return (
-                        <button
+                        <GlassButton
                           key={opt.value}
-                          type="button"
+                          size="sm"
+                          material="tinted"
                           onClick={() => handleTagError(opt.value)}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                          className={
                             active
                               ? 'bg-[var(--accent-fill)] text-white'
-                              : 'bg-[var(--bg-cell)] text-[var(--label-2)] border border-[var(--separator)]/55 hover:text-[var(--label)]'
-                          }`}
+                              : 'bg-[var(--glass-btn-surface)] text-[var(--label)]'
+                          }
                         >
                           {opt.label}
-                        </button>
+                        </GlassButton>
                       );
                     })}
                   </div>
@@ -325,30 +327,36 @@ export const AttemptReview: React.FC<AttemptReviewProps> = ({
                 <div className="apple-inset-card p-4 space-y-3">
                   <p className="text-xs font-semibold text-[var(--label)]">Self-Grade Subjective Answer</p>
                   <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
+                    <GlassButton
+                      size="sm"
+                      material="tinted"
+                      icon={<Check />}
+                      iconPosition="start"
                       onClick={() => handleGradeSubjective('correct')}
-                      className="px-3.5 py-2 rounded-lg bg-[var(--green-fill)] hover:opacity-90 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-opacity"
+                      className="bg-[var(--green-fill)] text-white"
                     >
-                      <Check className="w-3.5 h-3.5" />
                       Correct (+{attempt.markingScheme.subjectivePositive})
-                    </button>
-                    <button
-                      type="button"
+                    </GlassButton>
+                    <GlassButton
+                      size="sm"
+                      material="tinted"
+                      icon={<ThumbsUp />}
+                      iconPosition="start"
                       onClick={() => handleGradeSubjective('partial')}
-                      className="px-3.5 py-2 rounded-lg bg-[var(--orange-fill)] hover:opacity-90 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-opacity"
+                      className="bg-[var(--orange-fill)] text-white"
                     >
-                      <ThumbsUp className="w-3.5 h-3.5" />
                       Partial (+{Math.round(attempt.markingScheme.subjectivePositive / 2)})
-                    </button>
-                    <button
-                      type="button"
+                    </GlassButton>
+                    <GlassButton
+                      size="sm"
+                      material="tinted"
+                      icon={<X />}
+                      iconPosition="start"
                       onClick={() => handleGradeSubjective('incorrect')}
-                      className="px-3.5 py-2 rounded-lg bg-[var(--red-fill)] hover:opacity-90 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-opacity"
+                      className="bg-[var(--red-fill)] text-white"
                     >
-                      <X className="w-3.5 h-3.5" />
                       Incorrect ({attempt.markingScheme.subjectiveNegative})
-                    </button>
+                    </GlassButton>
                   </div>
                 </div>
               )}

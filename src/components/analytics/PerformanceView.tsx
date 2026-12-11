@@ -9,6 +9,7 @@ import { DerivedAttemptAnalytics, QuestionAnalyticsRow } from '../../utils/analy
 import { ErrorTag } from '../../types';
 import { ERROR_TAG_OPTIONS } from '../AttemptReview';
 import { QUIZRR_CBT_BENCHMARKS } from '../../data/jeeAtlasData';
+import { GlassSelect } from '@/components/liquid-glass/glass-select';
 
 interface PerformanceViewProps {
   analytics: DerivedAttemptAnalytics;
@@ -85,7 +86,7 @@ export const PerformanceView: React.FC<PerformanceViewProps> = ({
                   </div>
                   <div className="h-1.5 bg-[var(--fill-2)] rounded-full overflow-hidden">
                     <div
-                      className="h-full bg-[var(--accent)] rounded-full transition-all"
+                      className="h-full bg-[var(--accent)] rounded-full transition-[width] duration-200"
                       style={{ width: `${pct}%` }}
                     />
                   </div>
@@ -112,7 +113,7 @@ export const PerformanceView: React.FC<PerformanceViewProps> = ({
               {analytics.topics.length} topics
             </span>
           </div>
-          <div className="overflow-auto max-h-[300px]">
+          <div data-glass-skip="" className="overflow-auto max-h-[300px]">
             <table className="w-full text-left border-collapse text-[13px] tabular-nums">
               <thead className="sticky top-0 bg-[var(--bg-inset)] z-10">
                 <tr className="text-[var(--label-2)] border-b border-[var(--separator)]">
@@ -173,46 +174,55 @@ export const PerformanceView: React.FC<PerformanceViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 text-[13px]">
-            <select
-              aria-label="Filter by subject"
+            <GlassSelect
+              label={<span className="sr-only">Filter by subject</span>}
               value={subjectFilter}
-              onChange={(e) => setSubjectFilter(e.target.value)}
-              className="min-h-[36px] bg-[var(--bg-inset)] border border-[var(--separator)] rounded-lg px-3 py-1.5 text-[var(--label)] font-medium cursor-pointer"
-            >
-              {subjects.map((s) => (
-                <option key={s} value={s}>
-                  {s === 'ALL' ? 'All Subjects' : s}
-                </option>
-              ))}
-            </select>
+              onValueChange={(next) => {
+                if (next) setSubjectFilter(next);
+              }}
+              placeholder="All Subjects"
+              className="min-w-[132px]"
+              options={subjects.map((s) => ({
+                value: s,
+                label: s === 'ALL' ? 'All Subjects' : s,
+              }))}
+            />
 
-            <select
-              aria-label="Filter by status"
+            <GlassSelect
+              label={<span className="sr-only">Filter by status</span>}
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
-              className="min-h-[36px] bg-[var(--bg-inset)] border border-[var(--separator)] rounded-lg px-3 py-1.5 text-[var(--label)] font-medium cursor-pointer"
-            >
-              <option value="all">All Outcomes</option>
-              <option value="incorrect">Incorrect Only</option>
-              <option value="correct">Correct Only</option>
-              <option value="unattempted">Unattempted Only</option>
-            </select>
+              onValueChange={(next) => {
+                if (next) setStatusFilter(next as typeof statusFilter);
+              }}
+              placeholder="All Outcomes"
+              className="min-w-[144px]"
+              options={[
+                { value: 'all', label: 'All Outcomes' },
+                { value: 'incorrect', label: 'Incorrect Only' },
+                { value: 'correct', label: 'Correct Only' },
+                { value: 'unattempted', label: 'Unattempted Only' },
+              ]}
+            />
 
-            <select
-              aria-label="Filter by difficulty"
+            <GlassSelect
+              label={<span className="sr-only">Filter by difficulty</span>}
               value={difficultyFilter}
-              onChange={(e) => setDifficultyFilter(e.target.value as typeof difficultyFilter)}
-              className="min-h-[36px] bg-[var(--bg-inset)] border border-[var(--separator)] rounded-lg px-3 py-1.5 text-[var(--label)] font-medium cursor-pointer"
-            >
-              <option value="all">All Difficulty</option>
-              <option value="easy">Easy</option>
-              <option value="medium">Moderate</option>
-              <option value="hard">Tough</option>
-            </select>
+              onValueChange={(next) => {
+                if (next) setDifficultyFilter(next as typeof difficultyFilter);
+              }}
+              placeholder="All Difficulty"
+              className="min-w-[132px]"
+              options={[
+                { value: 'all', label: 'All Difficulty' },
+                { value: 'easy', label: 'Easy' },
+                { value: 'medium', label: 'Moderate' },
+                { value: 'hard', label: 'Tough' },
+              ]}
+            />
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        <div data-glass-skip="" className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-[13px] tabular-nums">
             <thead>
               <tr className="bg-[var(--bg-inset)] text-[var(--label-2)] border-b border-[var(--separator)]">

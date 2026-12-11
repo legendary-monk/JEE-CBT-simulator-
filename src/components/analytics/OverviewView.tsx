@@ -143,7 +143,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           </div>
         </div>
 
-        {/* Right: 2026 Shift Projection Card (Standard Content Surface with Subtle Semantic Tint) */}
+        {/* Right: 2026 Shift Projection Card (Translucent Frosted Glass with Subtle Teal Tint) */}
         <div className="lg:col-span-7 apple-card p-6 flex flex-col justify-between bg-[linear-gradient(135deg,var(--bg-cell)_0%,var(--teal-tint)_100%)]">
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -159,7 +159,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               {isJee && (
                 <GlassButton
                   size="sm"
-                  material="clear"
+                  material="tinted"
+                  className="bg-[var(--glass-btn-surface)] text-[var(--label)]"
                   onClick={onOpenShiftMatrix}
                   icon={<ChevronRight />}
                 >
@@ -259,7 +260,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             {isJee && (
               <GlassButton
                 size="sm"
-                material="clear"
+                material="tinted"
+                className="bg-[var(--glass-btn-surface)] text-[var(--label)]"
                 onClick={onOpenShiftMatrix}
                 data-testid="view-shift-matrix-btn"
                 icon={<ChevronRight />}
@@ -342,13 +344,14 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               <XSquare className="w-4 h-4 text-[var(--orange)]" />
               Marks Lost
             </span>
-            <button
-              type="button"
+            <GlassButton
+              size="sm"
+              material="tinted"
               onClick={() => onNavigateTab('potential')}
-              className="text-[12px] font-semibold text-[var(--accent-text)] hover:underline cursor-pointer"
+              className="bg-[var(--glass-btn-active)] text-[var(--accent-text)] text-[12px] font-semibold"
             >
               Simulate Recovery
-            </button>
+            </GlassButton>
           </div>
           <div className="mt-4 flex items-baseline justify-between tabular-nums">
             <div>

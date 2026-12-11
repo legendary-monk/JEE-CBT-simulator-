@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Check, Copy, FileCode2 } from 'lucide-react';
 import { ExamPreset } from '../types';
 import { EXAM_PRESETS } from '../data/jeeAtlasData';
@@ -46,6 +46,14 @@ export const PromptGeneratorModal: React.FC<PromptGeneratorModalProps> = ({
   const [customMcqPos, setCustomMcqPos] = useState(4);
   const [customMcqNeg, setCustomMcqNeg] = useState(-1);
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (isOpen) {
+      setExamPreset(defaultPreset);
+      setIncludeBonusSection(defaultPreset === 'bitsat');
+      setCopied(false);
+    }
+  }, [isOpen, defaultPreset]);
 
   const checkboxColor = appearance === 'dark' ? '#0A84FF' : '#0071EC';
   const bonusColor = appearance === 'dark' ? '#30D158' : '#248A3D';
@@ -197,7 +205,7 @@ export const PromptGeneratorModal: React.FC<PromptGeneratorModalProps> = ({
                   type="number"
                   value={customDuration}
                   onChange={(e) => setCustomDuration(Math.max(10, Number(e.target.value)))}
-                  className="w-full px-2.5 py-1.5 text-xs font-mono rounded-lg bg-[var(--bg-cell)] border border-[var(--separator)]/55 text-[var(--label)] focus:border-[var(--accent)] outline-none"
+                  className="w-full px-2.5 py-1.5 text-xs font-mono rounded-lg bg-[var(--bg-inset)] border border-[var(--separator)]/55 text-[var(--label)] focus:border-[var(--accent)] outline-none"
                 />
               </div>
               <div>
@@ -206,7 +214,7 @@ export const PromptGeneratorModal: React.FC<PromptGeneratorModalProps> = ({
                   type="number"
                   value={customMcqPos}
                   onChange={(e) => setCustomMcqPos(Number(e.target.value))}
-                  className="w-full px-2.5 py-1.5 text-xs font-mono rounded-lg bg-[var(--bg-cell)] border border-[var(--separator)]/55 text-[var(--label)] focus:border-[var(--accent)] outline-none"
+                  className="w-full px-2.5 py-1.5 text-xs font-mono rounded-lg bg-[var(--bg-inset)] border border-[var(--separator)]/55 text-[var(--label)] focus:border-[var(--accent)] outline-none"
                 />
               </div>
               <div>
@@ -215,7 +223,7 @@ export const PromptGeneratorModal: React.FC<PromptGeneratorModalProps> = ({
                   type="number"
                   value={customMcqNeg}
                   onChange={(e) => setCustomMcqNeg(Number(e.target.value))}
-                  className="w-full px-2.5 py-1.5 text-xs font-mono rounded-lg bg-[var(--bg-cell)] border border-[var(--separator)]/55 text-[var(--label)] focus:border-[var(--accent)] outline-none"
+                  className="w-full px-2.5 py-1.5 text-xs font-mono rounded-lg bg-[var(--bg-inset)] border border-[var(--separator)]/55 text-[var(--label)] focus:border-[var(--accent)] outline-none"
                 />
               </div>
             </div>

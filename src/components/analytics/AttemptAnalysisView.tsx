@@ -177,7 +177,7 @@ export const AttemptAnalysisView: React.FC<AttemptAnalysisViewProps> = ({ analyt
           </div>
         </div>
 
-        <div className="h-[290px] w-full">
+        <div data-glass-skip="" className="h-[290px] w-full">
           <ResponsiveContainer width="100%" height="100%">
             <ScatterChart margin={{ top: 12, right: 20, bottom: 20, left: 10 }}>
               <CartesianGrid stroke={gridStroke} strokeDasharray="3 3" />
