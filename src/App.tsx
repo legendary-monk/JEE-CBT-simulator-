@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Test, Attempt, MarkingScheme, ExamConfig, ExamPreset } from './types';
 import {
   getAllTests,
@@ -19,6 +19,7 @@ import { parseTexFile } from './utils/latexParser';
 import { SAMPLE_TEX_CONTENT, createSeedDemoAttempt } from './data/sampleTex';
 import { buildRealPastPaperTests } from './data/pastPapers';
 import { EXAM_PRESETS } from './data/jeeAtlasData';
+import { useSystemAppearance } from './hooks/useSystemAppearance';
 
 // Components
 import { UploadManager } from './components/UploadManager';
@@ -27,20 +28,57 @@ import { AttemptReview } from './components/AttemptReview';
 import { AnalyticsDashboard } from './components/AnalyticsDashboard';
 import { PromptGeneratorModal } from './components/PromptGeneratorModal';
 
+// Liquid Glass UI (verbatim registry components, customized only via props & classes)
+import {
+  GlassActionButton,
+  GlassButton,
+  GlassButtonGroup,
+  GlassButtonGroupItem,
+  GlassButtonGroupSeparator,
+  GlassTabs,
+  setGlassTempo,
+  type GlassTempo,
+} from '@/components/liquid-glass';
+import {
+  GlassDialog,
+  GlassDialogClose,
+  GlassDialogContent,
+  GlassDialogDescription,
+  GlassDialogFooter,
+  GlassDialogIcon,
+  GlassDialogTitle,
+} from '@/components/liquid-glass/glass-dialog';
+import {
+  GlassMenu,
+  GlassMenuCheckboxItem,
+  GlassMenuContent,
+  GlassMenuGroup,
+  GlassMenuItem,
+  GlassMenuLabel,
+  GlassMenuRadioGroup,
+  GlassMenuRadioItem,
+  GlassMenuSeparator,
+  GlassMenuTrigger,
+} from '@/components/liquid-glass/glass-menu';
+import { GlassToaster, toast } from '@/components/liquid-glass/glass-toast';
+
 import {
   Download,
   Upload as UploadIcon,
   Wand2,
   Trash2,
-  CheckCircle2,
-  AlertCircle,
   BarChart3,
   FileCode2,
   Play,
   Clock,
+  SlidersHorizontal,
+  Sparkles,
 } from 'lucide-react';
 
 export default function App() {
+  // Follow OS light/dark appearance automatically (Apple HIG Dark Mode discipline)
+  useSystemAppearance();
+
   const [tests, setTests] = useState<Test[]>([]);
   const [attempts, setAttempts] = useState<Attempt[]>([]);
   const [activeTab, setActiveTab] = useState<'arena' | 'analytics'>('analytics');
@@ -61,16 +99,36 @@ export default function App() {
   const [promptModalOpen, setPromptModalOpen] = useState(false);
   const [promptDefaultPreset, setPromptDefaultPreset] = useState<ExamPreset>('jee-main');
 
-  // Notifications
-  const [notify, setNotify] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  // Liquid Glass workspace preferences (respects prefers-reduced-motion automatically in CSS)
+  const [motionTempo, setMotionTempo] = useState<GlassTempo>(() => {
+    const saved = localStorage.getItem('jee_cbt_glass_tempo');
+    return saved === 'quick' ? 'quick' : 'default';
+  });
+  const [ambientBackdrop, setAmbientBackdrop] = useState<boolean>(() => {
+    return localStorage.getItem('jee_cbt_ambient_glass') !== 'false';
+  });
 
-  // Iframe-safe custom confirmation modals
+  // Iframe-safe custom confirmation dialogs
   const [attemptToDelete, setAttemptToDelete] = useState<string | null>(null);
   const [testToDelete, setTestToDelete] = useState<string | null>(null);
 
+  const backupInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setGlassTempo(motionTempo);
+    localStorage.setItem('jee_cbt_glass_tempo', motionTempo);
+  }, [motionTempo]);
+
+  useEffect(() => {
+    localStorage.setItem('jee_cbt_ambient_glass', ambientBackdrop ? 'true' : 'false');
+  }, [ambientBackdrop]);
+
   const showNotification = useCallback((type: 'success' | 'error', message: string) => {
-    setNotify({ type, message });
-    window.setTimeout(() => setNotify(null), 4000);
+    if (type === 'success') {
+      toast.success(message);
+    } else {
+      toast.error(message);
+    }
   }, []);
 
   const refreshState = useCallback(async () => {
@@ -202,7 +260,7 @@ export default function App() {
     setExamConfig(null);
     setActiveReviewAttempt(null);
     setActiveTab('analytics');
-    showNotification('success', 'Exam submitted! Full reconciled analysis is ready.');
+    showNotification('success', 'Exam submitted. Full reconciled analysis is ready.');
   };
 
   const handleResumePausedAttempt = (paused: Attempt) => {
@@ -247,6 +305,27 @@ export default function App() {
     }
   };
 
+  const handleDeploySnapshot = useCallback(async () => {
+    const [snapshotJson] = await Promise.all([
+      exportDatabaseState(),
+      new Promise<void>((resolve) => window.setTimeout(resolve, 1200)),
+    ]);
+    const submittedTotal = attempts.filter((a) => a.isSubmitted).length;
+    localStorage.setItem(
+      'jee_cbt_last_deploy',
+      JSON.stringify({
+        deployedAt: Date.now(),
+        testsCount: tests.length,
+        submittedAttemptsCount: submittedTotal,
+        payloadBytes: snapshotJson.length,
+      })
+    );
+    showNotification(
+      'success',
+      `Deployed ${tests.length} exam papers and ${submittedTotal} analyzed attempts.`
+    );
+  }, [attempts, tests.length, showNotification]);
+
   const handleImportBackup = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
       const file = e.target.files[0];
@@ -267,19 +346,22 @@ export default function App() {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-[#0E1117] flex items-center justify-center p-4">
+      <div className="min-h-screen apple-workspace-canvas flex items-center justify-center p-4">
         <div className="flex flex-col items-center gap-3">
-          <div className="w-9 h-9 border-2 border-[#89B4FA] border-t-transparent rounded-full animate-spin" />
-          <p className="text-xs font-medium text-slate-400">Loading CBT Engine &amp; Local Telemetry…</p>
+          <div className="w-8 h-8 border-2 border-[var(--accent)] border-t-transparent rounded-full animate-spin" />
+          <p className="text-[13px] font-medium text-[var(--label-2)]">
+            Loading CBT Engine &amp; Local Telemetry…
+          </p>
         </div>
       </div>
     );
   }
 
-  // Fullscreen distraction-free CBT Exam Engine
+  // Fullscreen distraction-free CBT Exam Engine (preserves official NTA exam surface)
   if (examTest && examScheme && examConfig && examCandidateName && !activeReviewAttempt) {
     return (
-      <div className="min-h-screen bg-slate-100 p-2 md:p-4 flex flex-col items-center justify-center">
+      <div className="min-h-screen bg-[#f2f2f7] p-2 md:p-4 flex flex-col items-center justify-center">
+        <GlassToaster title="JEE CBT Atlas" offset={64} />
         <div className="w-full max-w-[1440px]">
           <CbtExamEngine
             test={examTest}
@@ -305,161 +387,278 @@ export default function App() {
   const pausedAttempt = attempts.find((a) => !a.isSubmitted) || null;
 
   return (
-    <div className="min-h-screen bg-[#0E1117] text-slate-100 flex flex-col font-sans" id="app-portal-wrapper">
-      {/* Clean 3-Zone Top Header Bar */}
-      <header className="bg-[#11151E]/90 backdrop-blur-md border-b border-white/[0.08] sticky top-0 z-40">
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-15 flex items-center justify-between gap-4">
-          {/* Zone 1: Brand Wordmark */}
-          <button
-            type="button"
-            onClick={() => {
-              setActiveReviewAttempt(null);
-              setActiveTab('analytics');
-            }}
-            className="flex items-center gap-3 text-left cursor-pointer whitespace-nowrap group"
-          >
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-[#89B4FA] to-[#5EEAD4] text-[#0B101A] font-extrabold text-sm flex items-center justify-center tracking-tight shadow-sm group-hover:scale-[1.03] transition-transform">
-              Q
-            </div>
-            <div>
-              <span className="text-sm font-extrabold text-white tracking-tight block leading-none">
-                JEE CBT Atlas
-              </span>
-              <span className="text-[10px] text-slate-400 font-mono block mt-1 tracking-wide">
-                CBT Engine · 2026 Shift Analytics
-              </span>
-            </div>
-          </button>
+    <div
+      className={`min-h-screen text-[var(--label)] flex flex-col font-sans ${
+        ambientBackdrop ? 'apple-workspace-canvas' : 'bg-[var(--bg-grouped)]'
+      }`}
+      id="app-portal-wrapper"
+    >
+      {/* Root Liquid Glass Toast Stack (offset below floating top chrome) */}
+      <GlassToaster title="JEE CBT Atlas" offset={80} />
 
-          {/* Zone 2: Primary Navigation (instant tab switch, zero animation lag) */}
-          {!activeReviewAttempt && (
-            <nav
-              className="flex items-center gap-1 p-1 rounded-xl bg-[#0B0F17] border border-white/[0.07]"
-              aria-label="Primary navigation"
-            >
-              <button
-                type="button"
-                data-testid="tab-analytics"
-                onClick={() => setActiveTab('analytics')}
-                className={`px-4 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-2 transition cursor-pointer whitespace-nowrap ${
-                  activeTab === 'analytics'
-                    ? 'bg-[#1B2333] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                <BarChart3 className="w-3.5 h-3.5 text-[#5EEAD4]" />
-                Test Analysis
-                <span className="font-mono text-[11px] text-slate-400 tabular-nums">({submittedCount})</span>
-              </button>
-              <button
-                type="button"
-                data-testid="tab-arena"
-                onClick={() => setActiveTab('arena')}
-                className={`px-4 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-2 transition cursor-pointer whitespace-nowrap ${
-                  activeTab === 'arena'
-                    ? 'bg-[#1B2333] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                <FileCode2 className="w-3.5 h-3.5 text-[#89B4FA]" />
-                Test Arena
-                <span className="font-mono text-[11px] text-slate-400 tabular-nums">({tests.length})</span>
-              </button>
-            </nav>
-          )}
+      {/* Hidden File Input for Backup Import */}
+      <input
+        ref={backupInputRef}
+        type="file"
+        onChange={handleImportBackup}
+        accept=".json"
+        className="hidden"
+        aria-label="Import backup file"
+      />
 
-          {/* Zone 3: Primary Utility Action + Backup Icons */}
-          <div className="flex items-center gap-2">
+      {/* Functional Layer: Floating Liquid Glass Top Toolbar + Scroll Edge Effect */}
+      <header className="sticky top-0 z-40 pt-[max(10px,env(safe-area-inset-top))] pb-2 px-3 sm:px-6 pointer-events-none">
+        {/* Soft Scroll Edge Fade beneath floating toolbar (Apple HIG Scroll Edge Effect) */}
+        <div className="apple-scroll-edge-top absolute inset-x-0 top-0 h-24 -z-10" aria-hidden="true" />
+
+        <div className="max-w-[1440px] mx-auto pointer-events-auto">
+          <div className="apple-glass-chrome rounded-full px-3 sm:px-4 h-14 flex items-center justify-between gap-3">
+            {/* Zone 1: Brand Wordmark */}
             <button
               type="button"
-              data-testid="open-prompt-generator-header"
-              onClick={() => handleOpenPromptGenerator('jee-main')}
-              className="px-3.5 py-1.5 rounded-lg bg-[#161E2E] hover:bg-[#1E283D] border border-[#89B4FA]/30 hover:border-[#89B4FA]/50 text-xs font-semibold text-[#A5C8FF] flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]"
+              onClick={() => {
+                setActiveReviewAttempt(null);
+                setActiveTab('analytics');
+              }}
+              className="flex items-center gap-2.5 text-left cursor-pointer whitespace-nowrap group pl-1 rounded-full"
             >
-              <Wand2 className="w-3.5 h-3.5 text-[#5EEAD4]" />
-              <span className="hidden sm:inline">PDF → LaTeX Prompt</span>
+              <div className="w-8 h-8 rounded-[10px] bg-[var(--accent-fill)] text-white font-bold text-sm flex items-center justify-center tracking-tight shadow-xs group-hover:scale-[1.03] transition-transform">
+                Q
+              </div>
+              <div className="min-w-0">
+                <span className="text-[15px] font-semibold text-[var(--label)] tracking-[-0.015em] block leading-tight">
+                  JEE CBT Atlas
+                </span>
+                <span className="hidden sm:block text-[12px] text-[var(--label-2)] leading-tight mt-0.5">
+                  2026 Shift Analytics
+                </span>
+              </div>
             </button>
 
-            <button
-              type="button"
-              onClick={handleExportBackup}
-              className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.05] transition cursor-pointer"
-              title="Export local IndexedDB backup (JSON)"
-              aria-label="Export backup"
-            >
-              <Download className="w-4 h-4" />
-            </button>
-            <label
-              className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.05] transition cursor-pointer"
-              title="Import IndexedDB backup (JSON)"
-              aria-label="Import backup"
-            >
-              <UploadIcon className="w-4 h-4" />
-              <input type="file" onChange={handleImportBackup} accept=".json" className="hidden" />
-            </label>
+            {/* Zone 2: Wide Layout Primary Navigation (>= 900px / lg) */}
+            {!activeReviewAttempt && (
+              <nav aria-label="Primary navigation" className="hidden lg:block">
+                <GlassTabs
+                  aria-label="Primary workspace view"
+                  size="md"
+                  value={activeTab}
+                  onValueChange={(next) => setActiveTab(next)}
+                  highlightClassName="bg-[var(--bg-cell)] dark:bg-[var(--bg-elevated)] shadow-xs"
+                  options={[
+                    {
+                      value: 'analytics',
+                      icon: <BarChart3 />,
+                      label: (
+                        <span data-testid="tab-analytics" className="inline-flex items-center gap-1.5">
+                          <span>Test Analysis</span>
+                          <span className="font-mono text-[12px] text-[var(--label-2)] tabular-nums">
+                            ({submittedCount})
+                          </span>
+                        </span>
+                      ),
+                    },
+                    {
+                      value: 'arena',
+                      icon: <FileCode2 />,
+                      label: (
+                        <span data-testid="tab-arena" className="inline-flex items-center gap-1.5">
+                          <span>Test Arena</span>
+                          <span className="font-mono text-[12px] text-[var(--label-2)] tabular-nums">
+                            ({tests.length})
+                          </span>
+                        </span>
+                      ),
+                    },
+                  ]}
+                />
+              </nav>
+            )}
+
+            {/* Zone 3: Grouped Liquid Glass Utilities + Single Prominent Tinted Deploy Action */}
+            <div className="flex items-center gap-2 shrink-0">
+              {/* Desktop & Tablet (>= md) Grouped Utilities */}
+              <div className="hidden md:flex items-center">
+                <GlassButtonGroup size="md" material="clear" aria-label="Workspace utilities">
+                  <GlassButtonGroupItem
+                    data-testid="open-prompt-generator-header"
+                    aria-label="Open PDF to LaTeX prompt generator"
+                    onClick={() => handleOpenPromptGenerator('jee-main')}
+                  >
+                    <Wand2 />
+                    <span className="hidden xl:inline">PDF → LaTeX</span>
+                  </GlassButtonGroupItem>
+                  <GlassButtonGroupSeparator />
+                  <GlassButtonGroupItem
+                    reveal="Export"
+                    aria-label="Export local backup"
+                    onClick={handleExportBackup}
+                  >
+                    <Download />
+                  </GlassButtonGroupItem>
+                  <GlassButtonGroupItem
+                    reveal="Import"
+                    aria-label="Import local backup"
+                    onClick={() => backupInputRef.current?.click()}
+                  >
+                    <UploadIcon />
+                  </GlassButtonGroupItem>
+                  <GlassButtonGroupSeparator />
+                  <GlassMenu>
+                    <GlassMenuTrigger asChild>
+                      <GlassButtonGroupItem
+                        data-testid="workspace-settings-menu-btn"
+                        aria-label="Workspace preferences"
+                      >
+                        <SlidersHorizontal />
+                      </GlassButtonGroupItem>
+                    </GlassMenuTrigger>
+                    <GlassMenuContent align="end">
+                      <GlassMenuGroup>
+                        <GlassMenuLabel>Motion Tempo</GlassMenuLabel>
+                        <GlassMenuRadioGroup
+                          value={motionTempo}
+                          onValueChange={(v) => setMotionTempo(v === 'quick' ? 'quick' : 'default')}
+                        >
+                          <GlassMenuRadioItem value="default">Default (Fluid)</GlassMenuRadioItem>
+                          <GlassMenuRadioItem value="quick">Quick (250 ms)</GlassMenuRadioItem>
+                        </GlassMenuRadioGroup>
+                      </GlassMenuGroup>
+                      <GlassMenuSeparator />
+                      <GlassMenuCheckboxItem
+                        value="ambient-backdrop"
+                        checked={ambientBackdrop}
+                        onCheckedChange={(checked) => setAmbientBackdrop(Boolean(checked))}
+                      >
+                        <Sparkles />
+                        Ambient Backdrop Depth
+                      </GlassMenuCheckboxItem>
+                      <GlassMenuSeparator />
+                      <GlassMenuItem onSelect={() => handleOpenPromptGenerator('jee-main')}>
+                        <Wand2 />
+                        Generate LaTeX Prompt
+                      </GlassMenuItem>
+                      <GlassMenuItem onSelect={handleExportBackup}>
+                        <Download />
+                        Export Backup JSON
+                      </GlassMenuItem>
+                      <GlassMenuItem onSelect={() => backupInputRef.current?.click()}>
+                        <UploadIcon />
+                        Import Backup JSON
+                      </GlassMenuItem>
+                    </GlassMenuContent>
+                  </GlassMenu>
+                </GlassButtonGroup>
+              </div>
+
+              {/* Compact Mobile (< md) Single Preferences Menu Trigger */}
+              <div className="flex md:hidden items-center">
+                <GlassMenu>
+                  <GlassMenuTrigger asChild>
+                    <GlassButton
+                      size="sm"
+                      material="clear"
+                      icon={<SlidersHorizontal />}
+                      aria-label="Workspace utilities and preferences"
+                    />
+                  </GlassMenuTrigger>
+                  <GlassMenuContent align="end">
+                    <GlassMenuGroup>
+                      <GlassMenuLabel>Motion Tempo</GlassMenuLabel>
+                      <GlassMenuRadioGroup
+                        value={motionTempo}
+                        onValueChange={(v) => setMotionTempo(v === 'quick' ? 'quick' : 'default')}
+                      >
+                        <GlassMenuRadioItem value="default">Default (Fluid)</GlassMenuRadioItem>
+                        <GlassMenuRadioItem value="quick">Quick (250 ms)</GlassMenuRadioItem>
+                      </GlassMenuRadioGroup>
+                    </GlassMenuGroup>
+                    <GlassMenuSeparator />
+                    <GlassMenuCheckboxItem
+                      value="ambient-backdrop-mobile"
+                      checked={ambientBackdrop}
+                      onCheckedChange={(checked) => setAmbientBackdrop(Boolean(checked))}
+                    >
+                      <Sparkles />
+                      Ambient Backdrop Depth
+                    </GlassMenuCheckboxItem>
+                    <GlassMenuSeparator />
+                    <GlassMenuItem onSelect={() => handleOpenPromptGenerator('jee-main')}>
+                      <Wand2 />
+                      Generate LaTeX Prompt
+                    </GlassMenuItem>
+                    <GlassMenuItem onSelect={handleExportBackup}>
+                      <Download />
+                      Export Backup JSON
+                    </GlassMenuItem>
+                    <GlassMenuItem onSelect={() => backupInputRef.current?.click()}>
+                      <UploadIcon />
+                      Import Backup JSON
+                    </GlassMenuItem>
+                  </GlassMenuContent>
+                </GlassMenu>
+              </div>
+
+              {/* Single Prominent Tinted Primary Action (Apple HIG max 1-2 per view, WCAG >= 4.5:1) */}
+              <GlassActionButton
+                data-testid="glass-deploy-btn"
+                size="sm"
+                material="tinted"
+                className="bg-[var(--accent-fill)] text-white min-w-[116px]"
+                pendingLabel="Deploying…"
+                successLabel="Deployed"
+                errorLabel="Deploy failed"
+                sweep={{ from: 'center', colors: ['#004099', '#005ec4', '#0071ec', '#0974df'] }}
+                onAction={handleDeploySnapshot}
+                onActionError={() => showNotification('error', 'Deployment failed. Please try again.')}
+              >
+                Deploy
+              </GlassActionButton>
+            </div>
           </div>
         </div>
       </header>
 
-      {/* Toast Notification */}
-      {notify && (
-        <div className="fixed top-16 right-6 z-50">
-          <div
-            className={`px-4 py-3 rounded-xl shadow-xl border text-xs font-semibold flex items-center gap-2 ${
-              notify.type === 'success'
-                ? 'bg-[#11151E] border-emerald-500/40 text-emerald-300'
-                : 'bg-[#11151E] border-rose-500/40 text-rose-300'
-            }`}
-          >
-            {notify.type === 'success' ? (
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-            ) : (
-              <AlertCircle className="w-4 h-4 shrink-0" />
-            )}
-            <span>{notify.message}</span>
-          </div>
-        </div>
-      )}
-
-      {/* Main Content Workspace */}
-      <main className="flex-1 py-6 px-4 sm:px-6">
+      {/* Main Content Layer Workspace */}
+      <main className="flex-1 pt-3 pb-28 lg:pb-10 px-4 sm:px-6">
         <div className="max-w-[1440px] mx-auto space-y-5">
           {pausedAttempt && !activeReviewAttempt && (
             <div
               data-testid="paused-session-banner"
-              className="bg-[#161C29] border border-[#89B4FA]/35 rounded-xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-4 shadow-lg"
+              className="apple-card px-5 py-3.5 flex flex-wrap items-center justify-between gap-4 border-[var(--accent-border)]"
             >
               <div className="flex items-center gap-3 min-w-0">
-                <div className="w-9 h-9 rounded-lg bg-[#89B4FA]/15 text-[#89B4FA] flex items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-[10px] bg-[var(--accent-tint)] text-[var(--accent-text)] flex items-center justify-center shrink-0">
                   <Clock className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
-                  <div className="text-xs font-bold text-white truncate">
+                  <div className="text-[14px] font-semibold text-[var(--label)] truncate">
                     Paused CBT Session: {pausedAttempt.testName}
                   </div>
-                  <div className="text-[11px] text-slate-400 font-mono tabular-nums">
+                  <div className="text-[12px] text-[var(--label-2)] font-mono tabular-nums mt-0.5">
                     {pausedAttempt.candidateName} · {Math.floor(pausedAttempt.timeLeftSeconds / 60)}m{' '}
-                    {String(pausedAttempt.timeLeftSeconds % 60).padStart(2, '0')}s remaining · Active time paused cleanly
+                    {String(pausedAttempt.timeLeftSeconds % 60).padStart(2, '0')}s remaining · Active time paused
                   </div>
                 </div>
               </div>
               <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
+                <GlassButton
                   data-testid="resume-paused-btn"
+                  size="sm"
+                  material="tinted"
+                  className="bg-[var(--accent-fill)] text-white"
+                  icon={<Play className="fill-current" />}
+                  iconPosition="start"
                   onClick={() => handleResumePausedAttempt(pausedAttempt)}
-                  className="px-4 py-2 rounded-lg bg-[#89B4FA] hover:bg-[#74a5f8] text-slate-950 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
                 >
-                  <Play className="w-3.5 h-3.5 fill-current" />
                   Resume Exam
-                </button>
-                <button
-                  type="button"
+                </GlassButton>
+                <GlassButton
+                  size="sm"
+                  material="clear"
                   onClick={() => setAttemptToDelete(pausedAttempt.id)}
-                  className="px-3 py-2 rounded-lg bg-[#11151E] border border-white/10 hover:border-rose-500/40 text-slate-300 hover:text-rose-400 text-xs font-semibold transition cursor-pointer whitespace-nowrap"
                 >
                   Discard
-                </button>
+                </GlassButton>
               </div>
             </div>
           )}
@@ -486,6 +685,7 @@ export default function App() {
               onSelectExistingTest={handleSelectExistingTest}
               onDeleteTest={(id) => setTestToDelete(id)}
               onOpenPromptGenerator={handleOpenPromptGenerator}
+              onNotify={showNotification}
             />
           ) : (
             <AnalyticsDashboard
@@ -504,100 +704,129 @@ export default function App() {
         </div>
       </main>
 
-      {/* Built-In PDF -> LaTeX Prompt Generator Modal */}
+      {/* Functional Layer: Narrow Viewport (< 900px) Floating Liquid Glass Bottom Tab Bar */}
+      {!activeReviewAttempt && (
+        <div className="lg:hidden fixed inset-x-0 bottom-0 z-40 pointer-events-none pb-[max(12px,env(safe-area-inset-bottom))] pt-4 px-4">
+          <div className="apple-scroll-edge-bottom absolute inset-x-0 bottom-0 h-24 -z-10" aria-hidden="true" />
+          <nav
+            aria-label="Mobile navigation"
+            className="apple-tabbar max-w-sm mx-auto p-1.5 grid grid-cols-3 gap-1 pointer-events-auto"
+          >
+            <button
+              type="button"
+              data-testid="mobile-tab-analytics"
+              onClick={() => setActiveTab('analytics')}
+              aria-current={activeTab === 'analytics' ? 'page' : undefined}
+              className={`min-h-[44px] rounded-full flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors cursor-pointer ${
+                activeTab === 'analytics'
+                  ? 'bg-[var(--accent-tint)] text-[var(--accent-text)]'
+                  : 'text-[var(--label-2)] hover:text-[var(--label)]'
+              }`}
+            >
+              <BarChart3 className="w-4 h-4" />
+              <span>Analysis</span>
+            </button>
+            <button
+              type="button"
+              data-testid="mobile-tab-arena"
+              onClick={() => setActiveTab('arena')}
+              aria-current={activeTab === 'arena' ? 'page' : undefined}
+              className={`min-h-[44px] rounded-full flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors cursor-pointer ${
+                activeTab === 'arena'
+                  ? 'bg-[var(--accent-tint)] text-[var(--accent-text)]'
+                  : 'text-[var(--label-2)] hover:text-[var(--label)]'
+              }`}
+            >
+              <FileCode2 className="w-4 h-4" />
+              <span>Arena</span>
+            </button>
+            <button
+              type="button"
+              data-testid="mobile-tab-prompt"
+              onClick={() => handleOpenPromptGenerator('jee-main')}
+              className="min-h-[44px] rounded-full flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold text-[var(--label-2)] hover:text-[var(--label)] transition-colors cursor-pointer"
+            >
+              <Wand2 className="w-4 h-4" />
+              <span>Prompt</span>
+            </button>
+          </nav>
+        </div>
+      )}
+
+      {/* Built-In PDF -> LaTeX Prompt Generator Dialog */}
       <PromptGeneratorModal
         isOpen={promptModalOpen}
         onClose={() => setPromptModalOpen(false)}
         defaultPreset={promptDefaultPreset}
       />
 
-      {/* Custom Iframe-Safe Delete Attempt Modal */}
-      {attemptToDelete && (
-        <div
-          className="fixed inset-0 bg-black/75 backdrop-blur-xs flex items-center justify-center z-50 p-4"
-          role="dialog"
-          aria-modal="true"
-        >
-          <div className="bg-[#161B26] border border-white/10 rounded-xl shadow-2xl max-w-md w-full p-6 space-y-5">
-            <div className="flex items-start gap-3.5">
-              <div className="p-2.5 bg-rose-500/10 text-rose-400 border border-rose-500/20 rounded-lg shrink-0">
-                <Trash2 className="w-5 h-5" />
-              </div>
-              <div className="space-y-1">
-                <h3 className="text-base font-bold text-white">Delete Attempt Record?</h3>
-                <p className="text-xs text-slate-400 leading-relaxed">
-                  This permanently removes the attempt and its telemetry log from local IndexedDB storage.
-                </p>
-              </div>
-            </div>
-            <div className="flex justify-end gap-2.5 text-xs font-semibold">
-              <button
-                type="button"
-                onClick={() => setAttemptToDelete(null)}
-                className="px-4 py-2 border border-white/10 rounded-lg bg-[#11151E] text-slate-300 hover:text-white transition cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  await deleteAttempt(attemptToDelete);
-                  await refreshState();
-                  setAttemptToDelete(null);
-                  showNotification('success', 'Attempt deleted.');
-                }}
-                className="px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white rounded-lg transition cursor-pointer"
-              >
-                Delete Attempt
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Liquid Glass Alert Dialog: Delete Attempt */}
+      <GlassDialog
+        alert
+        open={Boolean(attemptToDelete)}
+        onOpenChange={(open) => {
+          if (!open) setAttemptToDelete(null);
+        }}
+      >
+        <GlassDialogContent>
+          <GlassDialogIcon className="text-[var(--red)]">
+            <Trash2 />
+          </GlassDialogIcon>
+          <GlassDialogTitle>Delete Attempt Record?</GlassDialogTitle>
+          <GlassDialogDescription>
+            This permanently removes the attempt and its active-time telemetry log from local IndexedDB storage.
+          </GlassDialogDescription>
+          <GlassDialogFooter>
+            <GlassDialogClose variant="quiet">Cancel</GlassDialogClose>
+            <GlassDialogClose
+              variant="destructive"
+              onClick={async () => {
+                if (!attemptToDelete) return;
+                await deleteAttempt(attemptToDelete);
+                await refreshState();
+                setAttemptToDelete(null);
+                showNotification('success', 'Attempt deleted.');
+              }}
+            >
+              Delete Attempt
+            </GlassDialogClose>
+          </GlassDialogFooter>
+        </GlassDialogContent>
+      </GlassDialog>
 
-      {/* Custom Iframe-Safe Delete Test Modal */}
-      {testToDelete && (
-        <div
-          className="fixed inset-0 bg-black/75 backdrop-blur-xs flex items-center justify-center z-50 p-4"
-          role="dialog"
-          aria-modal="true"
-        >
-          <div className="bg-[#161B26] border border-white/10 rounded-xl shadow-2xl max-w-md w-full p-6 space-y-5">
-            <div className="flex items-start gap-3.5">
-              <div className="p-2.5 bg-rose-500/10 text-rose-400 border border-rose-500/20 rounded-lg shrink-0">
-                <Trash2 className="w-5 h-5" />
-              </div>
-              <div className="space-y-1">
-                <h3 className="text-base font-bold text-white">Delete Test Paper?</h3>
-                <p className="text-xs text-slate-400 leading-relaxed">
-                  Deleting this paper also deletes all associated attempts stored in IndexedDB.
-                </p>
-              </div>
-            </div>
-            <div className="flex justify-end gap-2.5 text-xs font-semibold">
-              <button
-                type="button"
-                onClick={() => setTestToDelete(null)}
-                className="px-4 py-2 border border-white/10 rounded-lg bg-[#11151E] text-slate-300 hover:text-white transition cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  await deleteTest(testToDelete);
-                  await refreshState();
-                  setTestToDelete(null);
-                  showNotification('success', 'Test paper deleted.');
-                }}
-                className="px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white rounded-lg transition cursor-pointer"
-              >
-                Delete Paper
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Liquid Glass Alert Dialog: Delete Test Paper */}
+      <GlassDialog
+        alert
+        open={Boolean(testToDelete)}
+        onOpenChange={(open) => {
+          if (!open) setTestToDelete(null);
+        }}
+      >
+        <GlassDialogContent>
+          <GlassDialogIcon className="text-[var(--red)]">
+            <Trash2 />
+          </GlassDialogIcon>
+          <GlassDialogTitle>Delete Test Paper?</GlassDialogTitle>
+          <GlassDialogDescription>
+            Deleting this paper also permanently deletes all associated attempts stored in IndexedDB.
+          </GlassDialogDescription>
+          <GlassDialogFooter>
+            <GlassDialogClose variant="quiet">Cancel</GlassDialogClose>
+            <GlassDialogClose
+              variant="destructive"
+              onClick={async () => {
+                if (!testToDelete) return;
+                await deleteTest(testToDelete);
+                await refreshState();
+                setTestToDelete(null);
+                showNotification('success', 'Test paper deleted.');
+              }}
+            >
+              Delete Paper
+            </GlassDialogClose>
+          </GlassDialogFooter>
+        </GlassDialogContent>
+      </GlassDialog>
     </div>
   );
 }

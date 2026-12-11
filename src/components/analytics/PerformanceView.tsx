@@ -48,25 +48,25 @@ export const PerformanceView: React.FC<PerformanceViewProps> = ({
   return (
     <div className="space-y-5">
       {/* Top Row: Error Root-Cause Distribution + Topic Strength Table */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Error Breakdown */}
-        <div className="lg:col-span-5 bg-[#1B212E] border border-white/[0.08] rounded-xl p-5 space-y-4">
-          <div className="flex items-center justify-between">
+        <div className="lg:col-span-5 apple-card p-5 space-y-4">
+          <div className="flex items-start justify-between gap-2">
             <div>
-              <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                <Tag className="w-4 h-4 text-amber-400" />
+              <h3 className="text-[15px] font-semibold text-[var(--label)] flex items-center gap-2">
+                <Tag className="w-4 h-4 text-[var(--orange)]" />
                 Root-Cause Error Breakdown
               </h3>
-              <p className="text-xs text-slate-400 mt-0.5">
+              <p className="text-[13px] text-[var(--label-2)] mt-0.5">
                 Tag incorrect questions below to unlock precision Score Potential fixes
               </p>
             </div>
-            <span className="text-xs font-mono text-rose-400 tabular-nums whitespace-nowrap shrink-0">
+            <span className="text-[12px] font-mono font-semibold text-[var(--red)] tabular-nums whitespace-nowrap shrink-0">
               {totalIncorrect} wrong
             </span>
           </div>
 
-          <div className="space-y-2.5 text-xs tabular-nums">
+          <div className="space-y-3 text-[13px] tabular-nums">
             {ERROR_TAG_OPTIONS.map((opt) => {
               const count = analytics.errorTagCounts[opt.value] || 0;
               const pct = totalIncorrect > 0 ? Math.round((count / totalIncorrect) * 100) : 0;
@@ -74,46 +74,48 @@ export const PerformanceView: React.FC<PerformanceViewProps> = ({
                 (QUIZRR_CBT_BENCHMARKS.median.errorBreakdown as Record<string, number>)[opt.value];
               return (
                 <div key={opt.value} className="space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="text-slate-300 font-medium">{opt.label}</span>
-                    <span className="text-slate-400">
-                      <strong className="text-white">{count}</strong> ({pct}%)
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[var(--label)] font-medium">{opt.label}</span>
+                    <span className="text-[var(--label-2)]">
+                      <strong className="text-[var(--label)]">{count}</strong> ({pct}%)
                       {mode === 'comparative' && atlasMedianPct !== undefined && (
-                        <span className="text-slate-500 ml-2">· Atlas avg {atlasMedianPct}%</span>
+                        <span className="text-[var(--label-3)] ml-1.5">· Atlas {atlasMedianPct}%</span>
                       )}
                     </span>
                   </div>
-                  <div className="h-1.5 bg-[#0E1117] rounded-full overflow-hidden">
+                  <div className="h-1.5 bg-[var(--fill-2)] rounded-full overflow-hidden">
                     <div
-                      className="h-full bg-[#89B4FA] rounded-full transition-all"
+                      className="h-full bg-[var(--accent)] rounded-full transition-all"
                       style={{ width: `${pct}%` }}
                     />
                   </div>
                 </div>
               );
             })}
-            <div className="pt-2 border-t border-white/[0.06] flex items-center justify-between text-slate-400">
+            <div className="pt-2.5 border-t border-[var(--separator)] flex items-center justify-between text-[var(--label-2)]">
               <span>Untagged Incorrect</span>
-              <span className="font-semibold text-amber-300">{analytics.errorTagCounts.untagged}</span>
+              <span className="font-semibold text-[var(--orange)]">{analytics.errorTagCounts.untagged}</span>
             </div>
           </div>
         </div>
 
         {/* Topic-Wise Accuracy Breakdown */}
-        <div className="lg:col-span-7 bg-[#1B212E] border border-white/[0.08] rounded-xl overflow-hidden flex flex-col">
-          <div className="px-5 py-4 border-b border-white/[0.08] flex items-center justify-between">
+        <div className="lg:col-span-7 apple-card overflow-hidden flex flex-col">
+          <div className="px-5 py-4 border-b border-[var(--separator)] flex items-center justify-between gap-2">
             <div>
-              <h3 className="text-sm font-bold text-white">Topic Accuracy &amp; Net Marks</h3>
-              <p className="text-xs text-slate-400 mt-0.5">
+              <h3 className="text-[15px] font-semibold text-[var(--label)]">Topic Accuracy &amp; Net Marks</h3>
+              <p className="text-[13px] text-[var(--label-2)] mt-0.5">
                 Sorted by lowest accuracy first to highlight immediate revision leverage
               </p>
             </div>
-            <span className="text-xs font-mono text-slate-400">{analytics.topics.length} topics</span>
+            <span className="text-[12px] font-mono text-[var(--label-2)] shrink-0">
+              {analytics.topics.length} topics
+            </span>
           </div>
           <div className="overflow-auto max-h-[300px]">
-            <table className="w-full text-left border-collapse text-xs tabular-nums">
-              <thead className="sticky top-0 bg-[#161B26] z-10">
-                <tr className="text-slate-400 border-b border-white/[0.08]">
+            <table className="w-full text-left border-collapse text-[13px] tabular-nums">
+              <thead className="sticky top-0 bg-[var(--bg-inset)] z-10">
+                <tr className="text-[var(--label-2)] border-b border-[var(--separator)]">
                   <th className="py-2.5 px-4 font-semibold">Topic</th>
                   <th className="py-2.5 px-3 font-semibold">Subject</th>
                   <th className="py-2.5 px-3 font-semibold text-right">C / W / Sk</th>
@@ -121,30 +123,32 @@ export const PerformanceView: React.FC<PerformanceViewProps> = ({
                   <th className="py-2.5 px-4 font-semibold text-right">Net</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-white/[0.05]">
+              <tbody className="divide-y divide-[var(--separator)]/60">
                 {[...analytics.topics]
                   .sort((a, b) => a.accuracy - b.accuracy || a.netMarks - b.netMarks)
                   .map((t) => (
-                    <tr key={`${t.subject}-${t.topic}`} className="hover:bg-white/[0.02]">
-                      <td className="py-2.5 px-4 font-medium text-slate-200">{t.topic}</td>
-                      <td className="py-2.5 px-3 text-slate-400">{t.subject}</td>
+                    <tr key={`${t.subject}-${t.topic}`} className="hover:bg-[var(--fill-3)] transition-colors">
+                      <td className="py-2.5 px-4 font-medium text-[var(--label)]">{t.topic}</td>
+                      <td className="py-2.5 px-3 text-[var(--label-2)]">{t.subject}</td>
                       <td className="py-2.5 px-3 text-right">
-                        <span className="text-emerald-400">{t.correct}</span>/
-                        <span className="text-rose-400">{t.incorrect}</span>/
-                        <span className="text-slate-500">{t.total - t.attempted}</span>
+                        <span className="text-[var(--green)] font-semibold">{t.correct}</span>
+                        <span className="text-[var(--label-3)]">/</span>
+                        <span className="text-[var(--red)] font-semibold">{t.incorrect}</span>
+                        <span className="text-[var(--label-3)]">/</span>
+                        <span className="text-[var(--label-2)]">{t.total - t.attempted}</span>
                       </td>
                       <td
                         className={`py-2.5 px-3 text-right font-semibold ${
                           t.accuracy >= 75
-                            ? 'text-emerald-400'
+                            ? 'text-[var(--green)]'
                             : t.accuracy >= 50
-                              ? 'text-amber-300'
-                              : 'text-rose-400'
+                              ? 'text-[var(--orange)]'
+                              : 'text-[var(--red)]'
                         }`}
                       >
                         {t.accuracy}%
                       </td>
-                      <td className="py-2.5 px-4 text-right font-bold text-white">
+                      <td className="py-2.5 px-4 text-right font-semibold text-[var(--label)]">
                         {t.netMarks > 0 ? `+${t.netMarks}` : t.netMarks}
                       </td>
                     </tr>
@@ -156,24 +160,24 @@ export const PerformanceView: React.FC<PerformanceViewProps> = ({
       </div>
 
       {/* Bottom: Full Question-by-Question Diagnostic Table with Inline Persisted Error Tagging */}
-      <div className="bg-[#1B212E] border border-white/[0.08] rounded-xl overflow-hidden">
-        <div className="px-5 py-4 border-b border-white/[0.08] flex flex-wrap items-center justify-between gap-3">
+      <div className="apple-card overflow-hidden">
+        <div className="px-5 py-4 border-b border-[var(--separator)] flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="text-sm font-bold text-white flex items-center gap-2">
-              <Filter className="w-4 h-4 text-[#89B4FA]" />
+            <h3 className="text-[15px] font-semibold text-[var(--label)] flex items-center gap-2">
+              <Filter className="w-4 h-4 text-[var(--accent-text)]" />
               Question-by-Question Diagnostic Log ({filteredQuestions.length})
             </h3>
-            <p className="text-xs text-slate-400 mt-0.5">
-              Active time accounts for revisits and tab-visibility pauses · Assign root-cause tags directly in the table
+            <p className="text-[13px] text-[var(--label-2)] mt-0.5">
+              Active time excludes pauses and hidden tabs · Assign root-cause tags directly in each row
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2 text-[13px]">
             <select
               aria-label="Filter by subject"
               value={subjectFilter}
               onChange={(e) => setSubjectFilter(e.target.value)}
-              className="bg-[#11151E] border border-white/10 rounded-lg px-2.5 py-1.5 text-slate-200 focus:outline-none focus:border-[#89B4FA]"
+              className="min-h-[36px] bg-[var(--bg-inset)] border border-[var(--separator)] rounded-lg px-3 py-1.5 text-[var(--label)] font-medium cursor-pointer"
             >
               {subjects.map((s) => (
                 <option key={s} value={s}>
@@ -186,7 +190,7 @@ export const PerformanceView: React.FC<PerformanceViewProps> = ({
               aria-label="Filter by status"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
-              className="bg-[#11151E] border border-white/10 rounded-lg px-2.5 py-1.5 text-slate-200 focus:outline-none focus:border-[#89B4FA]"
+              className="min-h-[36px] bg-[var(--bg-inset)] border border-[var(--separator)] rounded-lg px-3 py-1.5 text-[var(--label)] font-medium cursor-pointer"
             >
               <option value="all">All Outcomes</option>
               <option value="incorrect">Incorrect Only</option>
@@ -198,7 +202,7 @@ export const PerformanceView: React.FC<PerformanceViewProps> = ({
               aria-label="Filter by difficulty"
               value={difficultyFilter}
               onChange={(e) => setDifficultyFilter(e.target.value as typeof difficultyFilter)}
-              className="bg-[#11151E] border border-white/10 rounded-lg px-2.5 py-1.5 text-slate-200 focus:outline-none focus:border-[#89B4FA]"
+              className="min-h-[36px] bg-[var(--bg-inset)] border border-[var(--separator)] rounded-lg px-3 py-1.5 text-[var(--label)] font-medium cursor-pointer"
             >
               <option value="all">All Difficulty</option>
               <option value="easy">Easy</option>
@@ -209,12 +213,12 @@ export const PerformanceView: React.FC<PerformanceViewProps> = ({
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs tabular-nums">
+          <table className="w-full text-left border-collapse text-[13px] tabular-nums">
             <thead>
-              <tr className="bg-[#161B26] text-slate-400 border-b border-white/[0.08]">
+              <tr className="bg-[var(--bg-inset)] text-[var(--label-2)] border-b border-[var(--separator)]">
                 <th className="py-2.5 px-4 font-semibold">Q#</th>
                 <th className="py-2.5 px-3 font-semibold">Subject · Topic</th>
-                <th className="py-2.5 px-3 font-semibold">Diff</th>
+                <th className="py-2.5 px-3 font-semibold">Difficulty</th>
                 <th className="py-2.5 px-3 font-semibold">Status</th>
                 <th className="py-2.5 px-3 font-semibold text-right">Marks</th>
                 <th className="py-2.5 px-3 font-semibold text-right">Active / Ideal</th>
@@ -222,69 +226,69 @@ export const PerformanceView: React.FC<PerformanceViewProps> = ({
                 <th className="py-2.5 px-4 font-semibold">Root-Cause Tag</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-white/[0.05]">
+            <tbody className="divide-y divide-[var(--separator)]/60">
               {filteredQuestions.map((row: QuestionAnalyticsRow) => {
                 const overTime = row.activeTimeSeconds > row.idealTimeSeconds;
                 return (
-                  <tr key={row.questionId} className="hover:bg-white/[0.02]">
-                    <td className="py-3 px-4 font-bold text-slate-200 whitespace-nowrap">
+                  <tr key={row.questionId} className="hover:bg-[var(--fill-3)] transition-colors">
+                    <td className="py-3 px-4 font-semibold text-[var(--label)] whitespace-nowrap">
                       Q{row.questionNumber}
                       {row.isPainful && (
                         <span
                           title="Painful Question: Easy question missed or answered incorrectly"
-                          className="ml-1.5 inline-block text-rose-400 align-middle"
+                          className="ml-1.5 inline-block text-[var(--red)] align-middle"
                         >
                           <AlertTriangle className="w-3.5 h-3.5 inline" />
                         </span>
                       )}
                     </td>
                     <td className="py-3 px-3">
-                      <div className="text-slate-200 font-medium">{row.subject}</div>
-                      <div className="text-[11px] text-slate-400 truncate max-w-[240px]">
+                      <div className="text-[var(--label)] font-medium">{row.subject}</div>
+                      <div className="text-[12px] text-[var(--label-2)] truncate max-w-[240px]">
                         {row.topic} · {row.section}
                       </div>
                     </td>
-                    <td className="py-3 px-3 capitalize text-slate-300">
+                    <td className="py-3 px-3 capitalize text-[var(--label-2)]">
                       {row.difficulty === 'medium' ? 'Moderate' : row.difficulty}
                     </td>
                     <td className="py-3 px-3 whitespace-nowrap">
                       {row.status === 'correct' && (
-                        <span className="inline-flex items-center gap-1 text-emerald-400 font-semibold">
+                        <span className="inline-flex items-center gap-1 text-[var(--green)] font-semibold">
                           <CheckCircle2 className="w-3.5 h-3.5" /> Correct
                         </span>
                       )}
                       {row.status === 'incorrect' && (
-                        <span className="inline-flex items-center gap-1 text-rose-400 font-semibold">
+                        <span className="inline-flex items-center gap-1 text-[var(--red)] font-semibold">
                           <XCircle className="w-3.5 h-3.5" /> Wrong
                         </span>
                       )}
                       {row.status === 'unattempted' && (
-                        <span className="inline-flex items-center gap-1 text-slate-400">
+                        <span className="inline-flex items-center gap-1 text-[var(--label-2)]">
                           <MinusCircle className="w-3.5 h-3.5" /> Skipped
                         </span>
                       )}
                       {row.status === 'pending' && (
-                        <span className="text-amber-300 font-medium">Pending</span>
+                        <span className="text-[var(--orange)] font-medium">Pending</span>
                       )}
                     </td>
                     <td
-                      className={`py-3 px-3 text-right font-bold ${
+                      className={`py-3 px-3 text-right font-semibold ${
                         row.earnedMarks > 0
-                          ? 'text-emerald-400'
+                          ? 'text-[var(--green)]'
                           : row.earnedMarks < 0
-                            ? 'text-rose-400'
-                            : 'text-slate-500'
+                            ? 'text-[var(--red)]'
+                            : 'text-[var(--label-2)]'
                       }`}
                     >
                       {row.earnedMarks > 0 ? `+${row.earnedMarks}` : row.earnedMarks}
                     </td>
                     <td className="py-3 px-3 text-right whitespace-nowrap">
-                      <span className={overTime ? 'text-amber-300 font-semibold' : 'text-slate-200'}>
+                      <span className={overTime ? 'text-[var(--orange)] font-semibold' : 'text-[var(--label)]'}>
                         {formatSec(row.activeTimeSeconds)}
                       </span>
-                      <span className="text-slate-500"> / {formatSec(row.idealTimeSeconds)}</span>
+                      <span className="text-[var(--label-2)]"> / {formatSec(row.idealTimeSeconds)}</span>
                     </td>
-                    <td className="py-3 px-3 text-right text-slate-300 whitespace-nowrap">
+                    <td className="py-3 px-3 text-right text-[var(--label-2)] whitespace-nowrap">
                       {row.visitCount}v · {row.answerChangeCount}f
                     </td>
                     <td className="py-3 px-4">
@@ -299,10 +303,10 @@ export const PerformanceView: React.FC<PerformanceViewProps> = ({
                               e.target.value ? (e.target.value as ErrorTag) : null
                             )
                           }
-                          className={`w-full max-w-[170px] bg-[#11151E] border rounded-md px-2 py-1 text-xs focus:outline-none focus:border-[#89B4FA] cursor-pointer ${
+                          className={`w-full max-w-[180px] min-h-[34px] bg-[var(--bg-inset)] border rounded-lg px-2.5 py-1 text-[12px] font-medium cursor-pointer ${
                             row.errorTag
-                              ? 'border-[#89B4FA]/40 text-slate-100'
-                              : 'border-amber-500/30 text-amber-300'
+                              ? 'border-[var(--accent-border)] text-[var(--label)]'
+                              : 'border-[var(--orange-border)] text-[var(--orange)]'
                           }`}
                         >
                           <option value="">Assign error cause…</option>
@@ -313,7 +317,7 @@ export const PerformanceView: React.FC<PerformanceViewProps> = ({
                           ))}
                         </select>
                       ) : (
-                        <span className="text-slate-600">—</span>
+                        <span className="text-[var(--label-3)]">—</span>
                       )}
                     </td>
                   </tr>

@@ -178,7 +178,7 @@ const LatexRendererComponent: React.FC<LatexRendererProps> = ({
             key={idx}
             dangerouslySetInnerHTML={{ __html: html }}
             className={`my-2.5 py-2 px-3 rounded-lg overflow-x-auto ${
-              darkSurface ? 'bg-white/[0.03]' : 'bg-slate-50'
+              darkSurface ? 'bg-[var(--fill-3)] border border-[var(--separator)]/40' : 'bg-slate-50'
             }`}
           />
         );

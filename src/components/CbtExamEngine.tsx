@@ -19,6 +19,7 @@ import { ExamTimer } from './ExamTimer';
 import { isNumericalMatch } from '../utils/latexParser';
 import { getQuestionMaxMarks, getQuestionPenaltyMagnitude } from '../utils/analyticsEngine';
 import { saveAttempt } from '../db';
+import { GlassSlideToConfirm } from '@/components/liquid-glass';
 import {
   AlertTriangle,
   ChevronRight,
@@ -50,7 +51,7 @@ export const JeeShapeIcon: React.FC<{
   text: string;
   size?: string;
 }> = React.memo(({ type, text, size = 'w-9 h-9' }) => {
-  let content = null;
+  let content: React.ReactNode = null;
 
   switch (type) {
     case 'NOT_VISITED':
@@ -1523,24 +1524,45 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
                 </tbody>
               </table>
             </div>
-            <div className="flex justify-end gap-2.5 pt-2">
-              <button
-                type="button"
-                onClick={() => setIsSubmitModalOpen(false)}
-                className="px-4 py-2 border border-slate-300 hover:bg-slate-100 text-slate-700 font-semibold text-xs rounded-lg cursor-pointer"
+            <div className="pt-2 space-y-3">
+              <div
+                data-testid="cbt-slide-to-submit"
+                className="rounded-full bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-1"
               >
-                Return to Exam
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsSubmitModalOpen(false);
-                  executeSubmission();
-                }}
-                className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-lg cursor-pointer"
-              >
-                Confirm Submit
-              </button>
+                <GlassSlideToConfirm
+                  size="md"
+                  fillClassName="bg-emerald-600 text-white"
+                  pendingLabel="Grading…"
+                  successLabel="Submitted"
+                  onConfirm={async () => {
+                    await new Promise((resolve) => window.setTimeout(resolve, 350));
+                    setIsSubmitModalOpen(false);
+                    executeSubmission();
+                  }}
+                >
+                  Slide to submit examination
+                </GlassSlideToConfirm>
+              </div>
+              <div className="flex items-center justify-between gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setIsSubmitModalOpen(false)}
+                  className="px-4 py-2 border border-slate-300 hover:bg-slate-100 text-slate-700 font-semibold text-xs rounded-lg cursor-pointer"
+                >
+                  Return to Exam
+                </button>
+                <button
+                  type="button"
+                  data-testid="cbt-confirm-submit-btn"
+                  onClick={() => {
+                    setIsSubmitModalOpen(false);
+                    executeSubmission();
+                  }}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-lg cursor-pointer"
+                >
+                  Confirm Submit
+                </button>
+              </div>
             </div>
           </div>
         </div>

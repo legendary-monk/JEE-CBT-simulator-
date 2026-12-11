@@ -3,21 +3,33 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#0D1017" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2f2f7" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000000" />
+    <meta name="color-scheme" content="light dark" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="CBT Analyzer" />
-    
+
     <title>JEE CBT Quiz Portal — Exam Simulator & Analytics</title>
     <meta name="description" content="High-speed client-side Computer-Based Test (CBT) simulator for JEE Main, BITSAT, KCET, and custom LaTeX exams with Quizrr-grade analytics and 2026 JEE Main shift benchmarks." />
     <meta property="og:title" content="JEE CBT Quiz Portal — Exam Simulator & Analytics" />
     <meta property="og:description" content="High-speed client-side Computer-Based Test (CBT) simulator for JEE Main, BITSAT, KCET, and custom LaTeX exams with Quizrr-grade analytics and 2026 JEE Main shift benchmarks." />
-    
+
     <link rel="manifest" href="/manifest.json" />
     <link rel="apple-touch-icon" href="/icon.svg" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+
+    <!-- Synchronize .dark class strictly with system prefers-color-scheme before first paint (zero FOUC) -->
+    <script>
+      (function () {
+        try {
+          var mq = window.matchMedia('(prefers-color-scheme: dark)');
+          document.documentElement.classList.toggle('dark', mq.matches);
+        } catch (_) {}
+      })();
+    </script>
   </head>
-  <body class="bg-[#0D1017] text-slate-100 antialiased">
+  <body class="antialiased">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
     <script>
@@ -31,4 +43,3 @@
     </script>
   </body>
 </html>
-

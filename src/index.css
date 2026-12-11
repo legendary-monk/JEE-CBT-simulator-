@@ -1,41 +1,642 @@
-@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
 @import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
 
-@theme {
-  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+@custom-variant dark {
+  &:where(.dark, .dark *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    @slot;
+  }
+}
 
-  --color-canvas: #0E1117;
-  --color-rail: #11151E;
-  --color-surface: #161B26;
-  --color-card: #1B212E;
-  --color-card-hover: #212838;
-  --color-hairline: rgba(255, 255, 255, 0.08);
-  --color-ink: #F1F5F9;
-  --color-muted: #94A3B8;
-  --color-accent-blue: #89B4FA;
-  --color-accent-teal: #5EEAD4;
-  --color-accent-emerald: #34D399;
-  --color-accent-amber: #FB923C;
-  --color-accent-rose: #F87171;
+/* ============================================================================
+ * Apple Design Skill (Apple HIG) Semantic Design Tokens & Structural Styles
+ * Light + Dark automatic appearance, WCAG >= 4.5:1 verified text contrast,
+ * Liquid Glass functional-layer discipline, and accessibility media queries.
+ * ============================================================================ */
+
+:root {
+  color-scheme: light dark;
+
+  /* Apple system font stacks (San Francisco on Apple OS, crisp system fallbacks) */
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI", system-ui, sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Dynamic Type scale (rem-based so 200% browser zoom scales gracefully) */
+  --text-large-title: 2.125rem;   /* 34px */
+  --text-title-1: 1.75rem;        /* 28px */
+  --text-title-2: 1.375rem;       /* 22px */
+  --text-title-3: 1.25rem;        /* 20px */
+  --text-headline: 1.0625rem;     /* 17px */
+  --text-body: 1.0625rem;         /* 17px */
+  --text-callout: 1rem;           /* 16px */
+  --text-subhead: 0.9375rem;      /* 15px */
+  --text-footnote: 0.8125rem;     /* 13px */
+  --text-caption-1: 0.75rem;      /* 12px */
+  --text-caption-2: 0.6875rem;    /* 11px — HIG absolute minimum */
+
+  /* Radii & Spacing */
+  --radius-card: 16px;
+  --radius-cell: 12px;
+  --radius-control: 10px;
+  --radius-pill: 9999px;
+  --radius: 0.75rem;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* Light Appearance Semantic Surfaces */
+  --bg: #ffffff;
+  --bg-2: #f2f2f7;
+  --bg-grouped: #f2f2f7;
+  --bg-cell: #ffffff;
+  --bg-cell-hover: #f5f5f7;
+  --bg-elevated: #ffffff;
+  --bg-inset: #f2f2f7;
+
+  /* Light Appearance Semantic Labels (all verified >= 4.5:1 on --bg-cell and --bg-grouped) */
+  --label: #000000;
+  --label-2: rgba(60, 60, 67, 0.78);
+  --label-3: rgba(60, 60, 67, 0.73);
+  --placeholder: rgba(60, 60, 67, 0.73);
+
+  /* Separators & Fills */
+  --separator: rgba(60, 60, 67, 0.22);
+  --separator-strong: rgba(60, 60, 67, 0.36);
+  --fill: rgba(120, 120, 128, 0.16);
+  --fill-2: rgba(120, 120, 128, 0.10);
+  --fill-3: rgba(120, 120, 128, 0.06);
+
+  /* Apple System Accents & Semantic Status (WCAG >= 4.5:1 text & fills) */
+  --accent: #007aff;
+  --accent-fill: #0071ec;
+  --accent-text: #005ec4;
+  --accent-tint: rgba(0, 122, 255, 0.10);
+  --accent-border: rgba(0, 122, 255, 0.28);
+
+  --green: #187932;
+  --green-fill: #187932;
+  --green-tint: rgba(24, 121, 50, 0.10);
+  --green-border: rgba(24, 121, 50, 0.26);
+
+  --orange: #a65100;
+  --orange-fill: #b85a00;
+  --orange-tint: rgba(184, 90, 0, 0.10);
+  --orange-border: rgba(184, 90, 0, 0.28);
+
+  --red: #d70015;
+  --red-fill: #d70015;
+  --red-tint: rgba(215, 0, 21, 0.09);
+  --red-border: rgba(215, 0, 21, 0.26);
+
+  --teal: #0b7285;
+  --teal-tint: rgba(11, 114, 133, 0.10);
+  --indigo: #4640c7;
+  --indigo-tint: rgba(70, 64, 199, 0.10);
+  --purple: #8944ab;
+  --purple-tint: rgba(137, 68, 171, 0.10);
+
+  /* Functional Layer Liquid Glass Tokens (Light) */
+  --glass-bg: rgba(255, 255, 255, 0.76);
+  --glass-bg-strong: rgba(255, 255, 255, 0.88);
+  --glass-border: rgba(255, 255, 255, 0.72);
+  --glass-hairline: rgba(60, 60, 67, 0.14);
+  --glass-shadow: 0 4px 20px rgba(0, 0, 0, 0.07), 0 1px 2px rgba(0, 0, 0, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --card-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 14px rgba(0, 0, 0, 0.03);
+  --scroll-edge-top: linear-gradient(to bottom, rgba(242, 242, 247, 0.94) 0%, rgba(242, 242, 247, 0.56) 55%, rgba(242, 242, 247, 0) 100%);
+  --scroll-edge-bottom: linear-gradient(to top, rgba(242, 242, 247, 0.94) 0%, rgba(242, 242, 247, 0.56) 55%, rgba(242, 242, 247, 0) 100%);
+
+  /* Chart Tokens (Light) */
+  --chart-grid: rgba(60, 60, 67, 0.14);
+  --chart-axis: #4a4a50;
+  --chart-tooltip-bg: #ffffff;
+  --chart-tooltip-border: rgba(60, 60, 67, 0.18);
+
+  /* shadcn compatibility tokens (Light) */
+  --background: #f2f2f7;
+  --foreground: #000000;
+  --card: #ffffff;
+  --card-foreground: #000000;
+  --popover: #ffffff;
+  --popover-foreground: #000000;
+  --primary: #0071ec;
+  --primary-foreground: #ffffff;
+  --secondary: #e5e5ea;
+  --secondary-foreground: #000000;
+  --muted: #f2f2f7;
+  --muted-foreground: rgba(60, 60, 67, 0.74);
+  --accent-foreground: #ffffff;
+  --destructive: #d70015;
+  --border: rgba(60, 60, 67, 0.22);
+  --input: rgba(60, 60, 67, 0.22);
+  --ring: #007aff;
+  --chart-1: #007aff;
+  --chart-2: #0b7285;
+  --chart-3: #187932;
+  --chart-4: #a65100;
+  --chart-5: #d70015;
+  --sidebar: #f2f2f7;
+  --sidebar-foreground: #000000;
+  --sidebar-primary: #0071ec;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: rgba(120, 120, 128, 0.12);
+  --sidebar-accent-foreground: #000000;
+  --sidebar-border: rgba(60, 60, 67, 0.18);
+  --sidebar-ring: #007aff;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #000000;
+    --bg-2: #1c1c1e;
+    --bg-grouped: #000000;
+    --bg-cell: #1c1c1e;
+    --bg-cell-hover: #242426;
+    --bg-elevated: #2c2c2e;
+    --bg-inset: #141416;
+
+    --label: #ffffff;
+    --label-2: rgba(235, 235, 245, 0.72);
+    --label-3: rgba(235, 235, 245, 0.62);
+    --placeholder: rgba(235, 235, 245, 0.62);
+
+    --separator: rgba(84, 84, 88, 0.65);
+    --separator-strong: rgba(120, 120, 128, 0.55);
+    --fill: rgba(120, 120, 128, 0.36);
+    --fill-2: rgba(120, 120, 128, 0.24);
+    --fill-3: rgba(120, 120, 128, 0.16);
+
+    --accent: #0a84ff;
+    --accent-fill: #0974df;
+    --accent-text: #409cff;
+    --accent-tint: rgba(10, 132, 255, 0.16);
+    --accent-border: rgba(10, 132, 255, 0.38);
+
+    --green: #30d158;
+    --green-fill: #1c8037;
+    --green-tint: rgba(48, 209, 88, 0.15);
+    --green-border: rgba(48, 209, 88, 0.34);
+
+    --orange: #ffb340;
+    --orange-fill: #b85a00;
+    --orange-tint: rgba(255, 179, 64, 0.15);
+    --orange-border: rgba(255, 179, 64, 0.34);
+
+    --red: #ff6961;
+    --red-fill: #d70015;
+    --red-tint: rgba(255, 105, 97, 0.15);
+    --red-border: rgba(255, 105, 97, 0.34);
+
+    --teal: #64d2ff;
+    --teal-tint: rgba(100, 210, 255, 0.15);
+    --indigo: #9e9bff;
+    --indigo-tint: rgba(158, 155, 255, 0.16);
+    --purple: #da8fff;
+    --purple-tint: rgba(218, 143, 255, 0.16);
+
+    --glass-bg: rgba(28, 28, 30, 0.72);
+    --glass-bg-strong: rgba(36, 36, 38, 0.86);
+    --glass-border: rgba(255, 255, 255, 0.14);
+    --glass-hairline: rgba(255, 255, 255, 0.12);
+    --glass-shadow: 0 8px 28px rgba(0, 0, 0, 0.45), 0 1px 2px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    --card-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), inset 0 0.5px 0 rgba(255, 255, 255, 0.08);
+    --scroll-edge-top: linear-gradient(to bottom, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 0.52) 55%, rgba(0, 0, 0, 0) 100%);
+    --scroll-edge-bottom: linear-gradient(to top, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 0.52) 55%, rgba(0, 0, 0, 0) 100%);
+
+    --chart-grid: rgba(235, 235, 245, 0.12);
+    --chart-axis: rgba(235, 235, 245, 0.70);
+    --chart-tooltip-bg: #2c2c2e;
+    --chart-tooltip-border: rgba(255, 255, 255, 0.16);
+
+    --background: #000000;
+    --foreground: #ffffff;
+    --card: #1c1c1e;
+    --card-foreground: #ffffff;
+    --popover: #2c2c2e;
+    --popover-foreground: #ffffff;
+    --primary: #0974df;
+    --primary-foreground: #ffffff;
+    --secondary: #2c2c2e;
+    --secondary-foreground: #ffffff;
+    --muted: #1c1c1e;
+    --muted-foreground: rgba(235, 235, 245, 0.72);
+    --accent-foreground: #ffffff;
+    --destructive: #ff6961;
+    --border: rgba(84, 84, 88, 0.65);
+    --input: rgba(84, 84, 88, 0.65);
+    --ring: #0a84ff;
+    --chart-1: #0a84ff;
+    --chart-2: #64d2ff;
+    --chart-3: #30d158;
+    --chart-4: #ffb340;
+    --chart-5: #ff6961;
+    --sidebar: #1c1c1e;
+    --sidebar-foreground: #ffffff;
+    --sidebar-primary: #0974df;
+    --sidebar-primary-foreground: #ffffff;
+    --sidebar-accent: #2c2c2e;
+    --sidebar-accent-foreground: #ffffff;
+    --sidebar-border: rgba(84, 84, 88, 0.65);
+    --sidebar-ring: #0a84ff;
+  }
+}
+
+.dark {
+  /* Dark Appearance Semantic Surfaces (Apple elevated dark scale) */
+  --bg: #000000;
+  --bg-2: #1c1c1e;
+  --bg-grouped: #000000;
+  --bg-cell: #1c1c1e;
+  --bg-cell-hover: #242426;
+  --bg-elevated: #2c2c2e;
+  --bg-inset: #141416;
+
+  /* Dark Appearance Semantic Labels (all verified >= 4.5:1 on --bg-cell, --bg-elevated, --bg-grouped) */
+  --label: #ffffff;
+  --label-2: rgba(235, 235, 245, 0.72);
+  --label-3: rgba(235, 235, 245, 0.62);
+  --placeholder: rgba(235, 235, 245, 0.62);
+
+  /* Separators & Fills */
+  --separator: rgba(84, 84, 88, 0.65);
+  --separator-strong: rgba(120, 120, 128, 0.55);
+  --fill: rgba(120, 120, 128, 0.36);
+  --fill-2: rgba(120, 120, 128, 0.24);
+  --fill-3: rgba(120, 120, 128, 0.16);
+
+  /* Apple Dark System Accents & Semantic Status (WCAG >= 4.5:1) */
+  --accent: #0a84ff;
+  --accent-fill: #0974df;
+  --accent-text: #409cff;
+  --accent-tint: rgba(10, 132, 255, 0.16);
+  --accent-border: rgba(10, 132, 255, 0.38);
+
+  --green: #30d158;
+  --green-fill: #1c8037;
+  --green-tint: rgba(48, 209, 88, 0.15);
+  --green-border: rgba(48, 209, 88, 0.34);
+
+  --orange: #ffb340;
+  --orange-fill: #b85a00;
+  --orange-tint: rgba(255, 179, 64, 0.15);
+  --orange-border: rgba(255, 179, 64, 0.34);
+
+  --red: #ff6961;
+  --red-fill: #d70015;
+  --red-tint: rgba(255, 105, 97, 0.15);
+  --red-border: rgba(255, 105, 97, 0.34);
+
+  --teal: #64d2ff;
+  --teal-tint: rgba(100, 210, 255, 0.15);
+  --indigo: #9e9bff;
+  --indigo-tint: rgba(158, 155, 255, 0.16);
+  --purple: #da8fff;
+  --purple-tint: rgba(218, 143, 255, 0.16);
+
+  /* Functional Layer Liquid Glass Tokens (Dark) */
+  --glass-bg: rgba(28, 28, 30, 0.72);
+  --glass-bg-strong: rgba(36, 36, 38, 0.86);
+  --glass-border: rgba(255, 255, 255, 0.14);
+  --glass-hairline: rgba(255, 255, 255, 0.12);
+  --glass-shadow: 0 8px 28px rgba(0, 0, 0, 0.45), 0 1px 2px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  --card-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), inset 0 0.5px 0 rgba(255, 255, 255, 0.08);
+  --scroll-edge-top: linear-gradient(to bottom, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 0.52) 55%, rgba(0, 0, 0, 0) 100%);
+  --scroll-edge-bottom: linear-gradient(to top, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 0.52) 55%, rgba(0, 0, 0, 0) 100%);
+
+  /* Chart Tokens (Dark) */
+  --chart-grid: rgba(235, 235, 245, 0.12);
+  --chart-axis: rgba(235, 235, 245, 0.70);
+  --chart-tooltip-bg: #2c2c2e;
+  --chart-tooltip-border: rgba(255, 255, 255, 0.16);
+
+  /* shadcn compatibility tokens (Dark) */
+  --background: #000000;
+  --foreground: #ffffff;
+  --card: #1c1c1e;
+  --card-foreground: #ffffff;
+  --popover: #2c2c2e;
+  --popover-foreground: #ffffff;
+  --primary: #0974df;
+  --primary-foreground: #ffffff;
+  --secondary: #2c2c2e;
+  --secondary-foreground: #ffffff;
+  --muted: #1c1c1e;
+  --muted-foreground: rgba(235, 235, 245, 0.72);
+  --accent-foreground: #ffffff;
+  --destructive: #ff6961;
+  --border: rgba(84, 84, 88, 0.65);
+  --input: rgba(84, 84, 88, 0.65);
+  --ring: #0a84ff;
+  --chart-1: #0a84ff;
+  --chart-2: #64d2ff;
+  --chart-3: #30d158;
+  --chart-4: #ffb340;
+  --chart-5: #ff6961;
+  --sidebar: #1c1c1e;
+  --sidebar-foreground: #ffffff;
+  --sidebar-primary: #0974df;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #2c2c2e;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: rgba(84, 84, 88, 0.65);
+  --sidebar-ring: #0a84ff;
+}
+
+@theme inline {
+  --font-sans: var(--font);
+  --font-heading: var(--font-display);
+  --font-mono: var(--font-mono);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
 }
 
 @layer base {
-  html,
-  body {
-    font-family: var(--font-sans);
-    background-color: var(--color-canvas);
-    color: var(--color-ink);
+  html {
+    font-family: var(--font);
+    background-color: var(--bg-grouped);
+    color: var(--label);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    font-family: var(--font);
+    background-color: var(--bg-grouped);
+    color: var(--label);
+    min-height: 100dvh;
+    overflow-x: clip;
   }
 
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
+
+  * {
+    border-color: var(--separator);
+  }
+
+  /* Crisp keyboard focus ring per Apple HIG accessibility */
+  :focus-visible {
+    outline: 3px solid var(--accent);
+    outline-offset: 2px;
+  }
 }
 
-/* Crisp thin scrollbars for desktop workspace panels */
+/* ============================================================================
+ * Apple Two-Layer Architecture Primitives
+ * Layer 1 (Content): Grouped standard materials — never frosted glass.
+ * Layer 2 (Functional Chrome): Translucent Liquid Glass bars, sheets, controls.
+ * ============================================================================ */
+
+/* Subtle adaptive backdrop luminance behind functional Liquid Glass chrome */
+.apple-workspace-canvas {
+  background-color: var(--bg-grouped);
+  background-image:
+    radial-gradient(ellipse 68% 36% at 15% 0%, rgba(0, 122, 255, 0.06) 0%, transparent 65%),
+    radial-gradient(ellipse 52% 32% at 88% 0%, rgba(11, 114, 133, 0.05) 0%, transparent 62%);
+}
+
+.dark .apple-workspace-canvas {
+  background-color: var(--bg-grouped);
+  background-image:
+    radial-gradient(ellipse 68% 36% at 15% 0%, rgba(10, 132, 255, 0.11) 0%, transparent 65%),
+    radial-gradient(ellipse 52% 32% at 88% 0%, rgba(100, 210, 255, 0.07) 0%, transparent 62%);
+}
+
+/* Content Layer Surface (Apple grouped cell / card) */
+.apple-card {
+  background-color: var(--bg-cell);
+  border: 0.5px solid var(--separator);
+  border-radius: var(--radius-card);
+  box-shadow: var(--card-shadow);
+  color: var(--label);
+}
+
+.apple-inset-card {
+  background-color: var(--bg-inset);
+  border: 0.5px solid var(--separator);
+  border-radius: var(--radius-cell);
+  color: var(--label);
+}
+
+/* Inset grouped list rows (Apple 0.5px separator rule) */
+.apple-list {
+  background-color: var(--bg-cell);
+  border: 0.5px solid var(--separator);
+  border-radius: var(--radius-card);
+  box-shadow: var(--card-shadow);
+  overflow: hidden;
+}
+
+.apple-list-row {
+  position: relative;
+}
+
+.apple-list-row + .apple-list-row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 16px;
+  right: 0;
+  height: 0.5px;
+  background-color: var(--separator);
+  pointer-events: none;
+}
+
+/* Functional Layer: Floating Liquid Glass Toolbar & Scroll Edge Effect */
+.apple-scroll-edge-top {
+  background: var(--scroll-edge-top);
+  pointer-events: none;
+}
+
+.apple-scroll-edge-bottom {
+  background: var(--scroll-edge-bottom);
+  pointer-events: none;
+}
+
+.apple-glass-chrome {
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
+  border: 0.5px solid var(--glass-hairline);
+  box-shadow: var(--glass-shadow);
+}
+
+/* Functional Layer: Floating Mobile Bottom Tab Bar (narrow viewports < 900px) */
+.apple-tabbar {
+  background: var(--glass-bg-strong);
+  -webkit-backdrop-filter: saturate(180%) blur(22px);
+  backdrop-filter: saturate(180%) blur(22px);
+  border: 0.5px solid var(--glass-hairline);
+  box-shadow: var(--glass-shadow);
+  border-radius: var(--radius-pill);
+}
+
+/* Instant zero-lag OS appearance swap guard (prevents stalled color transitions) */
+.appearance-switching,
+.appearance-switching *,
+.appearance-switching *::before,
+.appearance-switching *::after {
+  transition: none !important;
+}
+
+/* Apple HIG Sidebar Row */
+.apple-sidebar-item {
+  min-height: 36px;
+  border-radius: 10px;
+  transition: background-color 140ms ease;
+}
+
+.apple-sidebar-item:hover {
+  background-color: var(--fill-2);
+}
+
+.apple-sidebar-item[aria-current="page"] {
+  background-color: var(--accent-tint);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+/* Prominent Apple HIG Accent Button (max 1-2 per view, WCAG >= 4.5:1 white text) */
+.apple-btn-prominent {
+  background-color: var(--accent-fill);
+  color: #ffffff;
+  border-radius: var(--radius-pill);
+  font-weight: 600;
+  transition: filter 140ms ease, transform 120ms ease;
+}
+
+.apple-btn-prominent:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.apple-btn-prominent:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+/* Secondary Apple HIG Pill Control */
+.apple-btn-secondary {
+  background-color: var(--fill-2);
+  color: var(--label);
+  border: 0.5px solid var(--separator);
+  border-radius: var(--radius-pill);
+  font-weight: 600;
+  transition: background-color 140ms ease, transform 120ms ease;
+}
+
+.apple-btn-secondary:hover:not(:disabled) {
+  background-color: var(--fill);
+}
+
+.apple-btn-secondary:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+/* Touch hit-region expansion on coarse pointers (Apple HIG 44x44px minimum) */
+@media (pointer: coarse) {
+  .apple-touch-target {
+    position: relative;
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  .apple-sidebar-item {
+    min-height: 44px;
+  }
+}
+
+/* ============================================================================
+ * Mandatory Apple HIG Accessibility Media Queries
+ * ============================================================================ */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .apple-glass-chrome,
+  .apple-tabbar {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    background: var(--bg-elevated) !important;
+    border-color: var(--separator-strong) !important;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --label-2: #1c1c1e;
+    --label-3: #2c2c2e;
+    --separator: rgba(0, 0, 0, 0.45);
+    --separator-strong: rgba(0, 0, 0, 0.65);
+    --accent-text: #004099;
+    --accent-fill: #0050b3;
+  }
+
+  .dark {
+    --label-2: #f2f2f7;
+    --label-3: #e5e5ea;
+    --separator: rgba(255, 255, 255, 0.45);
+    --separator-strong: rgba(255, 255, 255, 0.68);
+    --accent-text: #6eb5ff;
+    --accent-fill: #0066cc;
+  }
+}
+
+/* ============================================================================
+ * Scrollbars & KaTeX Polish
+ * ============================================================================ */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -46,15 +647,14 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.22);
+  background: var(--fill);
   border-radius: 3px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.4);
+  background: var(--separator-strong);
 }
 
-/* KaTeX alignment polish */
 .katex-display {
   margin: 0.75rem 0;
   overflow-x: auto;

@@ -20,6 +20,11 @@ import {
 import { Clock, AlertCircle, CheckCircle2, Flame, ArrowUpDown } from 'lucide-react';
 import { DerivedAttemptAnalytics } from '../../utils/analyticsEngine';
 import { QUIZRR_CBT_BENCHMARKS } from '../../data/jeeAtlasData';
+import { useSystemAppearance } from '../../hooks/useSystemAppearance';
+
+// Liquid Glass UI (functional layer controls)
+import { GlassButton, GlassTabs } from '@/components/liquid-glass';
+import { Checkbox } from '@/components/liquid-glass/controls/Checkbox';
 
 interface TimeAnalysisViewProps {
   analytics: DerivedAttemptAnalytics;
@@ -34,6 +39,25 @@ function fmtMins(sec: number): string {
 }
 
 export const TimeAnalysisView: React.FC<TimeAnalysisViewProps> = ({ analytics, mode }) => {
+  const appearance = useSystemAppearance();
+  const isDark = appearance === 'dark';
+
+  const chartPalette = useMemo(
+    () => ({
+      grid: isDark ? 'rgba(235, 235, 245, 0.12)' : 'rgba(60, 60, 67, 0.14)',
+      axis: isDark ? 'rgba(235, 235, 245, 0.72)' : 'rgba(60, 60, 67, 0.78)',
+      tooltipBg: isDark ? '#2c2c2e' : '#ffffff',
+      tooltipBorder: isDark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(60, 60, 67, 0.18)',
+      tooltipText: isDark ? '#ffffff' : '#000000',
+      correct: isDark ? '#30d158' : '#187932',
+      incorrect: isDark ? '#ff6961' : '#d70015',
+      skipped: isDark ? '#636366' : '#8e8e93',
+      topper: isDark ? '#409cff' : '#0071ec',
+      median: isDark ? '#ffb340' : '#b85a00',
+    }),
+    [isDark]
+  );
+
   const isJee = analytics.examType === 'jee-main';
   const unattExceedsRule =
     analytics.timeBudgetPct.unattempted > QUIZRR_CBT_BENCHMARKS.hardRules.maxUnattemptedTimePct;
@@ -68,12 +92,12 @@ export const TimeAnalysisView: React.FC<TimeAnalysisViewProps> = ({ analytics, m
       topic: q.topic,
       fill:
         q.status === 'correct'
-          ? '#34D399'
+          ? chartPalette.correct
           : q.status === 'incorrect'
-            ? '#FB7185'
-            : '#64748B',
+            ? chartPalette.incorrect
+            : chartPalette.skipped,
     }));
-  }, [filteredQuestions]);
+  }, [filteredQuestions, chartPalette]);
 
   const sortedTimeRows = useMemo(() => {
     const base = filteredQuestions.filter((q) => q.activeTimeMs > 0 || q.visitCount > 0);
@@ -115,17 +139,17 @@ export const TimeAnalysisView: React.FC<TimeAnalysisViewProps> = ({ analytics, m
   return (
     <div className="space-y-5">
       {/* Time Budget Allocation Bar + Hard Rule Audit */}
-      <div className="bg-[#1B212E] border border-white/[0.08] rounded-xl p-5 space-y-4">
+      <div className="apple-card p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="text-sm font-bold text-white flex items-center gap-2">
-              <Clock className="w-4 h-4 text-[#89B4FA]" />
+            <h3 className="text-[15px] font-semibold text-[var(--label)] flex items-center gap-2">
+              <Clock className="w-4 h-4 text-[var(--accent-text)]" />
               Active Time Budget Allocation
             </h3>
             <p
               data-testid="time-budget-summary"
               data-total-active-ms={analytics.totalActiveTimeMs}
-              className="text-xs text-slate-400 mt-0.5 tabular-nums"
+              className="text-[13px] text-[var(--label-2)] mt-0.5 tabular-nums"
             >
               Total active time: {fmtMins(analytics.totalActiveTimeSeconds)} ({(analytics.totalActiveTimeMs / 1000).toFixed(1)}s exact) · Correct:{' '}
               {fmtMins(analytics.timeOnCorrectSeconds)} · Wrong: {fmtMins(analytics.timeOnIncorrectSeconds)} · Unattempted:{' '}
@@ -133,8 +157,8 @@ export const TimeAnalysisView: React.FC<TimeAnalysisViewProps> = ({ analytics, m
             </p>
           </div>
           <div
-            className={`text-xs font-semibold flex items-center gap-1.5 ${
-              unattExceedsRule ? 'text-amber-300' : 'text-emerald-400'
+            className={`text-[13px] font-semibold flex items-center gap-1.5 ${
+              unattExceedsRule ? 'text-[var(--orange)]' : 'text-[var(--green)]'
             }`}
           >
             {unattExceedsRule ? (
@@ -143,7 +167,7 @@ export const TimeAnalysisView: React.FC<TimeAnalysisViewProps> = ({ analytics, m
               </>
             ) : (
               <>
-                <CheckCircle2 className="w-4 h-4" /> Healthy time discipline ({analytics.timeBudgetPct.unattempted}% on skipped)
+                <CheckCircle2 className="w-4 h-4" /> Healthy discipline ({analytics.timeBudgetPct.unattempted}% on skipped)
               </>
             )}
           </div>
@@ -152,30 +176,30 @@ export const TimeAnalysisView: React.FC<TimeAnalysisViewProps> = ({ analytics, m
         <div className="space-y-3">
           {budgetRows.map((row) => (
             <div key={row.label} className="space-y-1.5">
-              <div className="flex items-center justify-between text-xs tabular-nums">
-                <span className={row.highlight ? 'font-bold text-white' : 'text-slate-400'}>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[13px] tabular-nums">
+                <span className={row.highlight ? 'font-semibold text-[var(--label)]' : 'text-[var(--label-2)]'}>
                   {row.label}
                 </span>
-                <span className="text-slate-400">
-                  <span className="text-emerald-400 font-semibold">{row.correct}%</span> Correct ·{' '}
-                  <span className="text-rose-400 font-semibold">{row.incorrect}%</span> Wrong ·{' '}
-                  <span className="text-slate-300 font-semibold">{row.unattempted}%</span> Unattempted
+                <span className="text-[var(--label-2)]">
+                  <span className="text-[var(--green)] font-semibold">{row.correct}%</span> Correct ·{' '}
+                  <span className="text-[var(--red)] font-semibold">{row.incorrect}%</span> Wrong ·{' '}
+                  <span className="text-[var(--label)] font-semibold">{row.unattempted}%</span> Skipped
                 </span>
               </div>
-              <div className="h-3 w-full rounded-full overflow-hidden flex bg-[#0E1117]">
+              <div className="h-3 w-full rounded-full overflow-hidden flex bg-[var(--fill-2)]">
                 <div
-                  className="bg-emerald-400/90 h-full transition-all"
-                  style={{ width: `${row.correct}%` }}
+                  className="h-full transition-all"
+                  style={{ width: `${row.correct}%`, backgroundColor: chartPalette.correct }}
                   title={`Correct: ${row.correct}%`}
                 />
                 <div
-                  className="bg-rose-400/90 h-full transition-all"
-                  style={{ width: `${row.incorrect}%` }}
+                  className="h-full transition-all"
+                  style={{ width: `${row.incorrect}%`, backgroundColor: chartPalette.incorrect }}
                   title={`Incorrect: ${row.incorrect}%`}
                 />
                 <div
-                  className="bg-slate-600/80 h-full transition-all"
-                  style={{ width: `${row.unattempted}%` }}
+                  className="h-full transition-all"
+                  style={{ width: `${row.unattempted}%`, backgroundColor: chartPalette.skipped }}
                   title={`Unattempted: ${row.unattempted}%`}
                 />
               </div>
@@ -185,14 +209,14 @@ export const TimeAnalysisView: React.FC<TimeAnalysisViewProps> = ({ analytics, m
       </div>
 
       {/* 30-Minute Interval Stamina Curve */}
-      <div className="bg-[#1B212E] border border-white/[0.08] rounded-xl p-5">
+      <div className="apple-card p-5">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
           <div>
-            <h3 className="text-sm font-bold text-white flex items-center gap-2">
-              <Flame className="w-4 h-4 text-amber-400" />
+            <h3 className="text-[15px] font-semibold text-[var(--label)] flex items-center gap-2">
+              <Flame className="w-4 h-4 text-[var(--orange)]" />
               30-Minute Interval Pacing &amp; Stamina Curve
             </h3>
-            <p className="text-xs text-slate-400 mt-0.5">
+            <p className="text-[13px] text-[var(--label-2)] mt-0.5">
               Tracks correct vs. incorrect conversions across each 30-minute active exam block (excluding paused/hidden gaps)
               {mode === 'comparative' && isJee ? ' overlaid against 2026 Atlas Topper & Median stamina lines' : ''}
             </p>
@@ -202,28 +226,29 @@ export const TimeAnalysisView: React.FC<TimeAnalysisViewProps> = ({ analytics, m
         <div className="h-[270px] w-full">
           <ResponsiveContainer width="100%" height="100%">
             <ComposedChart data={analytics.intervals} margin={{ top: 10, right: 18, bottom: 8, left: 0 }}>
-              <CartesianGrid stroke="rgba(255,255,255,0.06)" strokeDasharray="3 3" />
-              <XAxis dataKey="label" stroke="#64748B" tick={{ fill: '#CBD5E1', fontSize: 11 }} />
-              <YAxis stroke="#64748B" tick={{ fill: '#94A3B8', fontSize: 11 }} allowDecimals={false} />
+              <CartesianGrid stroke={chartPalette.grid} strokeDasharray="3 3" />
+              <XAxis dataKey="label" stroke={chartPalette.grid} tick={{ fill: chartPalette.axis, fontSize: 12 }} />
+              <YAxis stroke={chartPalette.grid} tick={{ fill: chartPalette.axis, fontSize: 12 }} allowDecimals={false} />
               <Tooltip
                 contentStyle={{
-                  backgroundColor: '#11151E',
-                  border: '1px solid rgba(255,255,255,0.12)',
-                  borderRadius: '8px',
+                  backgroundColor: chartPalette.tooltipBg,
+                  border: `1px solid ${chartPalette.tooltipBorder}`,
+                  borderRadius: '12px',
                   fontSize: '12px',
-                  color: '#E2E8F0',
+                  color: chartPalette.tooltipText,
+                  boxShadow: '0 8px 24px rgba(0,0,0,0.16)',
                 }}
               />
-              <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '8px' }} />
-              <Bar dataKey="correct" name="Your Correct" fill="#34D399" radius={[4, 4, 0, 0]} maxBarSize={32} isAnimationActive={false} />
-              <Bar dataKey="incorrect" name="Your Incorrect" fill="#FB7185" radius={[4, 4, 0, 0]} maxBarSize={32} isAnimationActive={false} />
+              <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '8px' }} />
+              <Bar dataKey="correct" name="Your Correct" fill={chartPalette.correct} radius={[4, 4, 0, 0]} maxBarSize={32} isAnimationActive={false} />
+              <Bar dataKey="incorrect" name="Your Incorrect" fill={chartPalette.incorrect} radius={[4, 4, 0, 0]} maxBarSize={32} isAnimationActive={false} />
               {mode === 'comparative' && isJee && (
                 <>
                   <Line
                     type="monotone"
                     dataKey="topperCorrect"
                     name="Atlas Topper Correct"
-                    stroke="#89B4FA"
+                    stroke={chartPalette.topper}
                     strokeWidth={2}
                     dot={{ r: 3.5 }}
                     isAnimationActive={false}
@@ -232,7 +257,7 @@ export const TimeAnalysisView: React.FC<TimeAnalysisViewProps> = ({ analytics, m
                     type="monotone"
                     dataKey="medianCorrect"
                     name="Atlas Median Correct"
-                    stroke="#FBBF24"
+                    stroke={chartPalette.median}
                     strokeWidth={2}
                     strokeDasharray="4 4"
                     dot={{ r: 3.5 }}
@@ -245,70 +270,66 @@ export const TimeAnalysisView: React.FC<TimeAnalysisViewProps> = ({ analytics, m
         </div>
       </div>
 
-      {/* Per-Question Active Time Distribution (Subject-Filterable for Full 75–180Q Papers) */}
-      <div className="bg-[#1B212E] border border-white/[0.08] rounded-xl p-5 space-y-4">
+      {/* Per-Question Active Time Distribution */}
+      <div className="apple-card p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="text-sm font-bold text-white">Per-Question Active Time Distribution</h3>
-            <p className="text-xs text-slate-400 mt-0.5">
-              Spot time-sink outliers immediately (Green = Correct · Red = Wrong · Slate = Skipped)
+            <h3 className="text-[15px] font-semibold text-[var(--label)]">Per-Question Active Time Distribution</h3>
+            <p className="text-[13px] text-[var(--label-2)] mt-0.5">
+              Spot time-sink outliers immediately (Green = Correct · Red = Wrong · Gray = Skipped)
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <div className="flex items-center gap-1 bg-[#11151E] p-1 rounded-lg border border-white/[0.08]">
-              {subjects.map((sub) => (
-                <button
-                  key={sub}
-                  type="button"
-                  onClick={() => setSubjectFilter(sub)}
-                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer whitespace-nowrap ${
-                    subjectFilter === sub
-                      ? 'bg-[#89B4FA] text-[#0E1117]'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  {sub === 'ALL' ? 'All' : sub}
-                </button>
-              ))}
-            </div>
-            <label className="flex items-center gap-1.5 text-[11px] text-slate-300 bg-[#11151E] border border-white/[0.08] px-2.5 py-1.5 rounded-lg cursor-pointer select-none whitespace-nowrap">
-              <input
-                type="checkbox"
+          <div className="flex flex-wrap items-center gap-3 text-[13px]">
+            <GlassTabs
+              aria-label="Filter time chart by subject"
+              size="sm"
+              value={subjectFilter}
+              onValueChange={(next) => setSubjectFilter(next)}
+              highlightClassName="bg-[var(--bg-cell)] dark:bg-[var(--bg-elevated)] shadow-xs"
+              options={subjects.map((sub) => ({
+                value: sub,
+                label: sub === 'ALL' ? 'All' : sub,
+              }))}
+            />
+            <div className="px-1 py-1">
+              <Checkbox
                 checked={visitedOnly}
-                onChange={(e) => setVisitedOnly(e.target.checked)}
-                className="accent-[#89B4FA]"
+                onChange={setVisitedOnly}
+                label="Visited only"
+                color="#007aff"
+                theme={appearance}
+                size="sm"
               />
-              Visited only
-            </label>
+            </div>
           </div>
         </div>
 
         <div className="h-[250px] w-full">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={perQuestionBars} margin={{ top: 8, right: 12, bottom: 8, left: 0 }}>
-              <CartesianGrid stroke="rgba(255,255,255,0.06)" strokeDasharray="3 3" />
+              <CartesianGrid stroke={chartPalette.grid} strokeDasharray="3 3" />
               <XAxis
                 dataKey="label"
-                stroke="#64748B"
-                tick={{ fill: '#94A3B8', fontSize: 10 }}
+                stroke={chartPalette.grid}
+                tick={{ fill: chartPalette.axis, fontSize: 11 }}
                 interval="preserveStartEnd"
                 minTickGap={16}
               />
-              <YAxis stroke="#64748B" tick={{ fill: '#94A3B8', fontSize: 11 }} unit="s" />
+              <YAxis stroke={chartPalette.grid} tick={{ fill: chartPalette.axis, fontSize: 12 }} unit="s" />
               <Tooltip
                 content={({ active, payload }) => {
                   if (!active || !payload || !payload.length) return null;
                   const d = payload[0].payload;
                   return (
-                    <div className="bg-[#11151E] border border-white/15 rounded-lg p-2.5 text-xs shadow-xl tabular-nums">
-                      <div className="font-bold text-white">
+                    <div className="apple-card p-3 text-[12px] shadow-lg tabular-nums">
+                      <div className="font-semibold text-[var(--label)]">
                         {d.label} · {d.subject}
                       </div>
-                      <div className="text-slate-400 text-[11px]">{d.topic}</div>
-                      <div className="mt-1.5 text-slate-200">
+                      <div className="text-[var(--label-2)]">{d.topic}</div>
+                      <div className="mt-1.5 text-[var(--label)]">
                         Active Time: <strong>{d.exactSec}s</strong> (Ideal {d.ideal}s · {d.visits} visit{d.visits === 1 ? '' : 's'})
                       </div>
-                      <div className="capitalize text-slate-400">Status: {d.status}</div>
+                      <div className="capitalize text-[var(--label-2)]">Status: {d.status}</div>
                     </div>
                   );
                 }}
@@ -324,13 +345,13 @@ export const TimeAnalysisView: React.FC<TimeAnalysisViewProps> = ({ analytics, m
       </div>
 
       {/* Per-Question Active Time & Revisit Telemetry Log */}
-      <div className="bg-[#1B212E] border border-white/[0.08] rounded-xl overflow-hidden">
-        <div className="px-5 py-4 border-b border-white/[0.08] flex flex-wrap items-center justify-between gap-2">
+      <div className="apple-card overflow-hidden">
+        <div className="px-5 py-4 border-b border-[var(--separator)] flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 className="text-sm font-bold text-white">
+            <h3 className="text-[15px] font-semibold text-[var(--label)]">
               Per-Question Active Time &amp; Revisit Telemetry ({sortedTimeRows.length} Qs)
             </h3>
-            <p className="text-xs text-slate-400 mt-0.5 tabular-nums">
+            <p className="text-[13px] text-[var(--label-2)] mt-0.5 tabular-nums">
               Avg{' '}
               {sortedTimeRows.length > 0
                 ? (
@@ -342,20 +363,21 @@ export const TimeAnalysisView: React.FC<TimeAnalysisViewProps> = ({ analytics, m
               s / visited Q · {sortedTimeRows.filter((q) => q.isOutlier).length} time-sink outliers · Tab-hidden &amp; paused gaps excluded
             </p>
           </div>
-          <button
-            type="button"
+          <GlassButton
+            size="sm"
+            material="clear"
+            icon={<ArrowUpDown />}
+            iconPosition="start"
             onClick={() => setSortBy((s) => (s === 'time_desc' ? 'qnum_asc' : 'time_desc'))}
-            className="px-3 py-1.5 rounded-lg bg-[#11151E] border border-white/10 hover:border-white/25 text-xs font-semibold text-slate-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
           >
-            <ArrowUpDown className="w-3.5 h-3.5 text-[#89B4FA]" />
-            {sortBy === 'time_desc' ? 'Sorted: Slowest First' : 'Sorted: Q# Order'}
-          </button>
+            {sortBy === 'time_desc' ? 'Sort: Slowest First' : 'Sort: Q# Order'}
+          </GlassButton>
         </div>
 
         <div className="overflow-x-auto max-h-[340px]">
-          <table className="w-full text-left border-collapse text-xs tabular-nums">
-            <thead className="sticky top-0 bg-[#161B26] z-10">
-              <tr className="text-slate-400 border-b border-white/[0.08]">
+          <table className="w-full text-left border-collapse text-[13px] tabular-nums">
+            <thead className="sticky top-0 bg-[var(--bg-inset)] z-10">
+              <tr className="text-[var(--label-2)] border-b border-[var(--separator)]">
                 <th className="py-2.5 px-4 font-semibold">Q#</th>
                 <th className="py-2.5 px-3 font-semibold">Subject · Topic</th>
                 <th className="py-2.5 px-3 font-semibold">Status</th>
@@ -365,7 +387,7 @@ export const TimeAnalysisView: React.FC<TimeAnalysisViewProps> = ({ analytics, m
                 <th className="py-2.5 px-4 font-semibold text-right">Visits</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-white/[0.05]">
+            <tbody className="divide-y divide-[var(--separator)]/60">
               {sortedTimeRows.slice(0, 60).map((q) => {
                 const delta = q.activeTimeSeconds - q.idealTimeSeconds;
                 const exactSec = (q.activeTimeMs / 1000).toFixed(1);
@@ -375,42 +397,42 @@ export const TimeAnalysisView: React.FC<TimeAnalysisViewProps> = ({ analytics, m
                     data-testid={`time-row-${q.questionId}`}
                     data-active-ms={q.activeTimeMs}
                     data-visits={q.visitCount}
-                    className="hover:bg-white/[0.02]"
+                    className="hover:bg-[var(--fill-3)] transition-colors"
                   >
-                    <td className="py-2.5 px-4 font-bold text-slate-200 whitespace-nowrap">
+                    <td className="py-2.5 px-4 font-semibold text-[var(--label)] whitespace-nowrap">
                       Q{q.questionNumber}
                     </td>
                     <td className="py-2.5 px-3">
-                      <span className="text-slate-200 font-medium">{q.subject}</span>
-                      <span className="text-slate-500"> · {q.topic}</span>
+                      <span className="text-[var(--label)] font-medium">{q.subject}</span>
+                      <span className="text-[var(--label-2)]"> · {q.topic}</span>
                     </td>
                     <td className="py-2.5 px-3 capitalize">
                       <span
                         className={
                           q.status === 'correct'
-                            ? 'text-emerald-400 font-semibold'
+                            ? 'text-[var(--green)] font-semibold'
                             : q.status === 'incorrect'
-                              ? 'text-rose-400 font-semibold'
-                              : 'text-slate-400'
+                              ? 'text-[var(--red)] font-semibold'
+                              : 'text-[var(--label-2)]'
                         }
                       >
                         {q.status === 'unattempted' ? 'Skipped' : q.status}
                       </span>
                     </td>
-                    <td className="py-2.5 px-3 text-right font-mono font-semibold text-white whitespace-nowrap">
+                    <td className="py-2.5 px-3 text-right font-mono font-semibold text-[var(--label)] whitespace-nowrap">
                       {exactSec}s
                     </td>
-                    <td className="py-2.5 px-3 text-right font-mono text-slate-400 whitespace-nowrap">
+                    <td className="py-2.5 px-3 text-right font-mono text-[var(--label-2)] whitespace-nowrap">
                       {q.idealTimeSeconds}s
                     </td>
                     <td
                       className={`py-2.5 px-3 text-right font-mono whitespace-nowrap ${
-                        delta > 0 ? 'text-amber-300 font-semibold' : 'text-emerald-400'
+                        delta > 0 ? 'text-[var(--orange)] font-semibold' : 'text-[var(--green)]'
                       }`}
                     >
                       {delta > 0 ? `+${delta}s` : `${delta}s`}
                     </td>
-                    <td className="py-2.5 px-4 text-right font-mono text-slate-300 whitespace-nowrap">
+                    <td className="py-2.5 px-4 text-right font-mono text-[var(--label-2)] whitespace-nowrap">
                       {q.visitCount}
                     </td>
                   </tr>

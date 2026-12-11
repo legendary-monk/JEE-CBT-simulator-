@@ -6,6 +6,12 @@
 import React, { useMemo, useState } from 'react';
 import { Sparkles, ArrowRight, RotateCcw, ShieldAlert, Zap } from 'lucide-react';
 import { DerivedAttemptAnalytics, simulateScorePotential } from '../../utils/analyticsEngine';
+import { useSystemAppearance } from '../../hooks/useSystemAppearance';
+
+// Liquid Glass UI — restricted strictly to functional interactive controls (Button, Slider, Switch)
+import { GlassButton } from '@/components/liquid-glass';
+import { RangeSlider } from '@/components/liquid-glass/controls/RangeSlider';
+import { Switch } from '@/components/liquid-glass/controls/Switch';
 
 interface ScorePotentialViewProps {
   analytics: DerivedAttemptAnalytics;
@@ -13,6 +19,7 @@ interface ScorePotentialViewProps {
 }
 
 export const ScorePotentialView: React.FC<ScorePotentialViewProps> = ({ analytics }) => {
+  const appearance = useSystemAppearance();
   const [fixErrorsPct, setFixErrorsPct] = useState(50);
   const [sweepSkippedEasyPct, setSweepSkippedEasyPct] = useState(75);
   const [avoidOvertimeWrong, setAvoidOvertimeWrong] = useState(true);
@@ -44,124 +51,127 @@ export const ScorePotentialView: React.FC<ScorePotentialViewProps> = ({ analytic
 
   return (
     <div className="space-y-5">
-      {/* Top Hero: Current vs Simulated Projected Score */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <div className="lg:col-span-7 bg-[#1B212E] border border-white/[0.08] rounded-xl p-6 flex flex-col justify-between">
-          <div className="flex items-center justify-between gap-3">
+      {/* Top Hero: Current vs Simulated Projected Score (Standard Apple Content Layer) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div className="lg:col-span-7 apple-card p-6 flex flex-col justify-between">
+          <div className="flex items-start justify-between gap-3">
             <div>
-              <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-[#5EEAD4]" />
+              <h3 className="text-[15px] font-semibold text-[var(--label)] flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-[var(--teal)]" />
                 Score Potential Simulator
               </h3>
-              <p className="text-xs text-slate-400 mt-0.5">
+              <p className="text-[13px] text-[var(--label-2)] mt-0.5">
                 Quantify the exact marks &amp; rank jump from eliminating avoidable mistakes and easy-question misses
               </p>
             </div>
-            <button
-              type="button"
+            <GlassButton
+              size="sm"
+              material="clear"
+              icon={<RotateCcw />}
+              iconPosition="start"
               onClick={() => {
                 setFixErrorsPct(50);
                 setSweepSkippedEasyPct(75);
                 setAvoidOvertimeWrong(true);
                 setFixCalculationErrorsOnly(false);
               }}
-              className="text-xs text-slate-400 hover:text-white flex items-center gap-1 cursor-pointer whitespace-nowrap"
             >
-              <RotateCcw className="w-3.5 h-3.5" /> Reset
-            </button>
+              Reset Levers
+            </GlassButton>
           </div>
 
           <div className="mt-6 flex flex-wrap items-center gap-6 tabular-nums">
             <div>
-              <div className="text-xs text-slate-400">Current Score</div>
-              <div className="text-4xl font-extrabold text-slate-200 mt-1">
+              <div className="text-[12px] font-medium text-[var(--label-2)]">Current Score</div>
+              <div className="text-[36px] font-bold text-[var(--label)] mt-1 leading-none">
                 {sim.currentScore}
-                <span className="text-lg font-medium text-slate-500">/{analytics.maxScore}</span>
+                <span className="text-[18px] font-medium text-[var(--label-2)]">/{analytics.maxScore}</span>
               </div>
             </div>
 
-            <ArrowRight className="w-6 h-6 text-[#5EEAD4]" />
+            <ArrowRight className="w-5 h-5 text-[var(--teal)] shrink-0" />
 
             <div>
-              <div className="text-xs text-[#5EEAD4] font-semibold">Projected Score</div>
+              <div className="text-[12px] text-[var(--teal)] font-semibold">Projected Score</div>
               <div
                 data-testid="potential-projected-score"
-                className="text-5xl font-extrabold text-[#5EEAD4] mt-1 leading-none"
+                className="text-[44px] font-bold text-[var(--teal)] mt-1 leading-none tracking-tight"
               >
                 {sim.projectedScore}
-                <span className="text-lg font-medium text-[#5EEAD4]/60">/{analytics.maxScore}</span>
+                <span className="text-[18px] font-medium text-[var(--label-2)]">/{analytics.maxScore}</span>
               </div>
             </div>
 
-            <div className="ml-auto bg-[#161B26] border border-[#5EEAD4]/20 rounded-lg px-4 py-2.5 text-right">
-              <div className="text-[11px] text-slate-400 uppercase tracking-wider">Total Gain</div>
-              <div className="text-2xl font-extrabold text-[#5EEAD4]">+{sim.marksGain} marks</div>
+            <div className="ml-auto apple-inset-card px-4 py-2.5 text-right">
+              <div className="text-[12px] font-medium text-[var(--label-2)]">Total Gain</div>
+              <div className="text-[22px] font-bold text-[var(--green)]">+{sim.marksGain} marks</div>
             </div>
           </div>
 
           {/* 3-Part Breakdown */}
-          <div className="mt-6 pt-4 border-t border-white/[0.06] grid grid-cols-3 gap-4 text-xs tabular-nums">
+          <div className="mt-6 pt-4 border-t border-[var(--separator)] grid grid-cols-3 gap-4 text-[13px] tabular-nums">
             <div>
-              <div className="text-slate-400">From Error Recovery</div>
-              <div className="text-lg font-bold text-[#89B4FA] mt-0.5">+{sim.fromErrorReduction}</div>
+              <div className="text-[12px] text-[var(--label-2)]">Error Recovery</div>
+              <div className="text-[18px] font-bold text-[var(--accent-text)] mt-0.5">
+                +{sim.fromErrorReduction}
+              </div>
             </div>
             <div>
-              <div className="text-slate-400">Overtime Penalty Saved</div>
-              <div className="text-lg font-bold text-amber-300 mt-0.5">+{sim.fromPenaltyAvoidance}</div>
+              <div className="text-[12px] text-[var(--label-2)]">Overtime Saved</div>
+              <div className="text-[18px] font-bold text-[var(--orange)] mt-0.5">
+                +{sim.fromPenaltyAvoidance}
+              </div>
             </div>
             <div>
-              <div className="text-slate-400">Unattempted Easy Sweep</div>
-              <div className="text-lg font-bold text-emerald-400 mt-0.5">+{sim.fromEasySweep}</div>
+              <div className="text-[12px] text-[var(--label-2)]">Easy Sweep</div>
+              <div className="text-[18px] font-bold text-[var(--green)] mt-0.5">
+                +{sim.fromEasySweep}
+              </div>
             </div>
           </div>
         </div>
 
-        {/* Right: Projected Rank / Percentile Delta Card */}
-        <div
-          className="lg:col-span-5 rounded-xl p-6 border border-[#5EEAD4]/20 flex flex-col justify-between"
-          style={{
-            background: 'linear-gradient(135deg, #0D1E26 0%, #0E3138 60%, #155252 100%)',
-          }}
-        >
+        {/* Right: Projected Rank / Percentile Delta Card (Standard Content Surface with Subtle Tint) */}
+        <div className="lg:col-span-5 apple-card p-6 flex flex-col justify-between gap-4 bg-[linear-gradient(135deg,var(--bg-cell)_0%,var(--teal-tint)_100%)]">
           {isJee && analytics.jeeProjection && sim.projectedJee ? (
             <>
               <div>
-                <div className="text-xs font-semibold text-[#5EEAD4] uppercase tracking-wider">
+                <div className="text-[12px] font-semibold text-[var(--teal)]">
                   Projected 2026 JEE Main Shift Impact
                 </div>
-                <div className="mt-4 flex items-baseline gap-3 tabular-nums">
-                  <span className="text-4xl font-extrabold text-white">
+                <div className="mt-3 flex items-baseline gap-2.5 tabular-nums flex-wrap">
+                  <span className="text-[36px] font-bold text-[var(--label)] tracking-tight leading-none">
                     {sim.projectedJee.meanPercentile.toFixed(2)}%
                   </span>
-                  <span className="text-sm font-semibold text-[#5EEAD4]">
+                  <span className="text-[14px] font-semibold text-[var(--green)]">
                     (+{(sim.projectedJee.meanPercentile - analytics.jeeProjection.meanPercentile).toFixed(2)} %ile)
                   </span>
                 </div>
-                <div className="text-xs text-slate-200/80 mt-1 tabular-nums">
+                <div className="text-[13px] text-[var(--label-2)] mt-1.5 tabular-nums">
                   Shift Band: {sim.projectedJee.bandDisplay} · Scaled {sim.projectedJee.scaledScore300}/300
                 </div>
               </div>
 
-              <div className="mt-6 pt-4 border-t border-white/10 space-y-2 text-xs tabular-nums">
+              <div className="apple-inset-card p-4 space-y-2 text-[13px] tabular-nums">
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-300">Current Est. AIR</span>
-                  <span className="font-semibold text-slate-200">
+                  <span className="text-[var(--label-2)]">Current Est. AIR</span>
+                  <span className="font-semibold text-[var(--label)]">
                     {analytics.jeeProjection.estimatedAir.toLocaleString('en-IN')}
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-300">Projected Est. AIR</span>
-                  <span className="font-bold text-[#5EEAD4]">
+                  <span className="text-[var(--label-2)]">Projected Est. AIR</span>
+                  <span className="font-bold text-[var(--teal)]">
                     {sim.projectedJee.estimatedAir.toLocaleString('en-IN')}
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-300">Ranks Climbed</span>
-                  <span className="font-bold text-emerald-300">
+                  <span className="text-[var(--label-2)]">Ranks Climbed</span>
+                  <span className="font-bold text-[var(--green)]">
                     +{Math.max(0, analytics.jeeProjection.estimatedAir - sim.projectedJee.estimatedAir).toLocaleString('en-IN')}
                   </span>
                 </div>
-                <div className="pt-2 text-[11px] text-slate-200/90">
+                <div className="pt-2 border-t border-[var(--separator)] text-[12px] text-[var(--label)]">
                   Target Tier: <strong>{sim.projectedJee.admissionBenchmark}</strong>
                 </div>
               </div>
@@ -169,50 +179,61 @@ export const ScorePotentialView: React.FC<ScorePotentialViewProps> = ({ analytic
           ) : (
             <>
               <div>
-                <div className="text-xs font-semibold text-[#5EEAD4] uppercase tracking-wider">
+                <div className="text-[12px] font-semibold text-[var(--teal)]">
                   {analytics.examLabel} Projected Standing
                 </div>
-                <div className="mt-4 text-4xl font-extrabold text-[#5EEAD4] tabular-nums">
+                <div className="mt-3 text-[36px] font-bold text-[var(--teal)] tabular-nums leading-none">
                   {sim.projectedNonJee?.headlineValue}
                 </div>
-                <div className="text-xs text-slate-200/80 mt-1">
+                <div className="text-[13px] text-[var(--label-2)] mt-1.5">
                   {sim.projectedNonJee?.headlineLabel}
                 </div>
               </div>
-              <div className="mt-6 pt-4 border-t border-white/10 text-xs text-slate-200/90 space-y-1.5">
-                <div>Band: <strong>{sim.projectedNonJee?.secondaryRankValue}</strong></div>
-                <div className="text-slate-300">{sim.projectedNonJee?.tierDescription}</div>
+              <div className="apple-inset-card p-4 text-[13px] text-[var(--label)] space-y-1">
+                <div>
+                  Band: <strong>{sim.projectedNonJee?.secondaryRankValue}</strong>
+                </div>
+                <div className="text-[var(--label-2)]">{sim.projectedNonJee?.tierDescription}</div>
               </div>
             </>
           )}
         </div>
       </div>
 
-      {/* Interactive Sliders & Toggles */}
-      <div className="bg-[#1B212E] border border-white/[0.08] rounded-xl p-6 space-y-6">
-        <h4 className="text-sm font-bold text-white">Adjust Execution Levers</h4>
+      {/* Interactive Liquid Glass Sliders & Switches (Transient Interactive Controls Allowed on Content) */}
+      <div className="apple-card p-6 space-y-5 overflow-visible">
+        <h4 className="text-[15px] font-semibold text-[var(--label)]">Adjust Execution Levers</h4>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {/* Slider 1 */}
-          <div className="space-y-2.5 bg-[#161B26] border border-white/[0.06] rounded-lg p-4">
-            <div className="flex items-center justify-between text-xs">
-              <label htmlFor="slider-fix-errors" className="font-semibold text-slate-200">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5 overflow-visible">
+          {/* Liquid Glass RangeSlider 1 — single header, label="" prevents duplicate label */}
+          <div className="space-y-3 apple-inset-card p-4 overflow-visible">
+            <div className="flex items-center justify-between gap-2 text-[13px]">
+              <span className="font-semibold text-[var(--label)]">
                 Convert Incorrect Answers to Correct
-              </label>
-              <span className="font-mono font-bold text-[#89B4FA] tabular-nums">{fixErrorsPct}%</span>
+              </span>
+              <span className="font-mono font-bold text-[var(--accent-text)] tabular-nums">
+                {fixErrorsPct}%
+              </span>
             </div>
-            <input
-              id="slider-fix-errors"
+            <div
               data-testid="slider-fix-errors"
-              type="range"
-              min={0}
-              max={100}
-              step={5}
-              value={fixErrorsPct}
-              onChange={(e) => setFixErrorsPct(Number(e.target.value))}
-              className="w-full accent-[#89B4FA] cursor-pointer"
-            />
-            <p className="text-[11px] text-slate-400">
+              aria-label="Convert Incorrect Answers to Correct"
+              className="py-1 overflow-visible"
+            >
+              <RangeSlider
+                label=""
+                min={0}
+                max={100}
+                step={5}
+                value={fixErrorsPct}
+                onChange={setFixErrorsPct}
+                color="#007aff"
+                theme={appearance}
+                size="md"
+                showValue={false}
+              />
+            </div>
+            <p className="text-[12px] text-[var(--label-2)] leading-relaxed">
               {(() => {
                 const sample = analytics.questions[0];
                 const pos = sample?.maxMarks ?? 4;
@@ -225,68 +246,85 @@ export const ScorePotentialView: React.FC<ScorePotentialViewProps> = ({ analytic
             </p>
           </div>
 
-          {/* Slider 2 */}
-          <div className="space-y-2.5 bg-[#161B26] border border-white/[0.06] rounded-lg p-4">
-            <div className="flex items-center justify-between text-xs">
-              <label htmlFor="slider-easy-sweep" className="font-semibold text-slate-200">
+          {/* Liquid Glass RangeSlider 2 — single header, label="" prevents duplicate label */}
+          <div className="space-y-3 apple-inset-card p-4 overflow-visible">
+            <div className="flex items-center justify-between gap-2 text-[13px]">
+              <span className="font-semibold text-[var(--label)]">
                 Capture Unattempted Easy Questions (Round 1)
-              </label>
-              <span className="font-mono font-bold text-emerald-400 tabular-nums">{sweepSkippedEasyPct}%</span>
+              </span>
+              <span className="font-mono font-bold text-[var(--green)] tabular-nums">
+                {sweepSkippedEasyPct}%
+              </span>
             </div>
-            <input
-              id="slider-easy-sweep"
+            <div
               data-testid="slider-easy-sweep"
-              type="range"
-              min={0}
-              max={100}
-              step={5}
-              value={sweepSkippedEasyPct}
-              onChange={(e) => setSweepSkippedEasyPct(Number(e.target.value))}
-              className="w-full accent-emerald-400 cursor-pointer"
-            />
-            <p className="text-[11px] text-slate-400">
+              aria-label="Capture Unattempted Easy Questions"
+              className="py-1 overflow-visible"
+            >
+              <RangeSlider
+                label=""
+                min={0}
+                max={100}
+                step={5}
+                value={sweepSkippedEasyPct}
+                onChange={setSweepSkippedEasyPct}
+                color="#30d158"
+                theme={appearance}
+                size="md"
+                showValue={false}
+              />
+            </div>
+            <p className="text-[12px] text-[var(--label-2)] leading-relaxed">
               {skippedEasyCount} unattempted Easy question{skippedEasyCount === 1 ? '' : 's'} left on the table in this test.
             </p>
           </div>
         </div>
 
-        {/* Toggle Switches */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-          <label className="flex items-start gap-3 p-4 rounded-lg bg-[#161B26] border border-white/[0.06] cursor-pointer hover:border-white/15 transition">
-            <input
-              type="checkbox"
-              checked={avoidOvertimeWrong}
-              onChange={(e) => setAvoidOvertimeWrong(e.target.checked)}
-              className="mt-0.5 accent-[#89B4FA]"
-            />
+        {/* Liquid Glass Switches */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-[13px]">
+          <div className="flex items-start justify-between gap-4 p-4 apple-inset-card">
             <div>
-              <div className="font-semibold text-slate-200 flex items-center gap-1.5">
-                <ShieldAlert className="w-3.5 h-3.5 text-amber-400" />
+              <div className="font-semibold text-[var(--label)] flex items-center gap-1.5">
+                <ShieldAlert className="w-4 h-4 text-[var(--orange)] shrink-0" />
                 Skip Overtime Wrong Traps ({overtimeWrongCount} Qs)
               </div>
-              <p className="text-slate-400 mt-0.5">
+              <p className="text-[12px] text-[var(--label-2)] mt-1 leading-relaxed">
                 Enforce the 2.5-minute bailout rule on stuck questions to eliminate negative penalties and reclaim time.
               </p>
             </div>
-          </label>
+            <div className="shrink-0 pt-0.5">
+              <Switch
+                checked={avoidOvertimeWrong}
+                onChange={setAvoidOvertimeWrong}
+                label=""
+                color="#007aff"
+                theme={appearance}
+                size="md"
+              />
+            </div>
+          </div>
 
-          <label className="flex items-start gap-3 p-4 rounded-lg bg-[#161B26] border border-white/[0.06] cursor-pointer hover:border-white/15 transition">
-            <input
-              type="checkbox"
-              checked={fixCalculationErrorsOnly}
-              onChange={(e) => setFixCalculationErrorsOnly(e.target.checked)}
-              className="mt-0.5 accent-[#89B4FA]"
-            />
+          <div className="flex items-start justify-between gap-4 p-4 apple-inset-card">
             <div>
-              <div className="font-semibold text-slate-200 flex items-center gap-1.5">
-                <Zap className="w-3.5 h-3.5 text-[#5EEAD4]" />
-                Restrict Recovery to Calculation / Silly / Misread Errors ({calcSillyCount} tagged)
+              <div className="font-semibold text-[var(--label)] flex items-center gap-1.5">
+                <Zap className="w-4 h-4 text-[var(--teal)] shrink-0" />
+                Restrict Recovery to Calculation / Silly Errors ({calcSillyCount} tagged)
               </div>
-              <p className="text-slate-400 mt-0.5">
+              <p className="text-[12px] text-[var(--label-2)] mt-1 leading-relaxed">
                 Realistic short-term ceiling: fixes only non-conceptual errors you tagged in Performance Analysis.
               </p>
             </div>
-          </label>
+            <div className="shrink-0 pt-0.5">
+              <Switch
+                checked={fixCalculationErrorsOnly}
+                onChange={setFixCalculationErrorsOnly}
+                label=""
+                color="#30d158"
+                theme={appearance}
+                size="md"
+              />
+            </div>
+          </div>
         </div>
       </div>
     </div>
