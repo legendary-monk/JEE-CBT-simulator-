@@ -4,22 +4,11 @@
  */
 
 import React from 'react';
-import {
-  Trophy,
-  HelpCircle,
-  Target,
-  ListChecks,
-  XSquare,
-  Clock,
-  ChevronRight,
-  Sparkles,
-  Info,
-  TrendingUp,
-} from 'lucide-react';
+import { ChevronRight, ArrowRight, Info, TrendingUp } from 'lucide-react';
 import { DerivedAttemptAnalytics } from '../../utils/analyticsEngine';
 import { JEE_2026_CANDIDATE_POOL, QUIZRR_CBT_BENCHMARKS } from '../../data/jeeAtlasData';
 
-// Liquid Glass UI — restricted strictly to functional interactive controls per Apple HIG
+// Zero-canvas optical glass controls
 import { GlassButton } from '@/components/liquid-glass';
 import {
   GlassPopover,
@@ -90,20 +79,20 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   ).length;
 
   return (
-    <div className="space-y-5">
-      {/* Row 1: Asymmetric Hero Row (Apple Standard Content Surfaces — Zero Content-Layer Glass) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+    <div className="space-y-4">
+      {/* Row 1: Asymmetric Editorial Hero Row */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5">
         {/* Left: Overall Score */}
-        <div className="lg:col-span-5 apple-card p-6 flex flex-col justify-between">
+        <div className="lg:col-span-5 apple-card p-5 flex flex-col justify-between">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <span className="text-[13px] font-semibold text-[var(--label-2)]">
+              <span className="text-[12.5px] font-semibold text-[var(--label-2)] tracking-[-0.005em]">
                 Overall Score
               </span>
               <div className="mt-3 flex items-baseline gap-1.5 tabular-nums">
                 <span
                   data-testid="overview-total-score"
-                  className="text-[54px] font-bold text-[var(--accent-text)] tracking-[-0.03em] leading-none"
+                  className="text-[56px] font-extrabold text-[var(--accent-text)] tracking-[-0.04em] leading-none"
                 >
                   {analytics.totalScore}
                 </span>
@@ -134,7 +123,9 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                     {style.short}
                   </div>
                   <div className="mt-1 flex items-baseline gap-0.5 tabular-nums">
-                    <span className={`text-[20px] font-bold ${style.text}`}>{sub.score}</span>
+                    <span className={`text-[21px] font-bold tracking-[-0.02em] ${style.text}`}>
+                      {sub.score}
+                    </span>
                     <span className="text-[12px] text-[var(--label-2)]">/{sub.maxScore}</span>
                   </div>
                 </div>
@@ -143,24 +134,24 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           </div>
         </div>
 
-        {/* Right: 2026 Shift Projection Card (Translucent Frosted Glass with Subtle Teal Tint) */}
-        <div className="lg:col-span-7 apple-card p-6 flex flex-col justify-between bg-[linear-gradient(135deg,var(--bg-cell)_0%,var(--teal-tint)_100%)]">
+        {/* Right: 2026 Shift Projection Hero Card (Sole Dominant Focal Anchor) */}
+        <div className="lg:col-span-7 apple-card p-5 flex flex-col justify-between bg-[linear-gradient(135deg,var(--bg-cell)_0%,var(--teal-tint)_100%)]">
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[var(--teal)]">
-                  <span className="w-2 h-2 rounded-full bg-[var(--teal)]" aria-hidden="true" />
+              <div className="flex items-center gap-2 text-[12px]">
+                <span className="font-semibold text-[var(--teal)] tracking-[-0.005em]">
                   Atlas Benchmark
                 </span>
-                <span className="text-[12px] text-[var(--label-2)]">
-                  · {isJee ? 'JEE Main 2026 Projection' : `${analytics.examLabel} Projection`}
+                <span className="text-[var(--label-3)]" aria-hidden="true">/</span>
+                <span className="text-[var(--label-2)] font-medium">
+                  {isJee ? 'JEE Main 2026 Projection' : `${analytics.examLabel} Projection`}
                 </span>
               </div>
               {isJee && (
                 <GlassButton
                   size="sm"
                   material="tinted"
-                  className="bg-[var(--glass-btn-surface)] text-[var(--label)]"
+                  className="bg-[var(--accent-fill)] text-white border-transparent"
                   onClick={onOpenShiftMatrix}
                   icon={<ChevronRight />}
                 >
@@ -169,14 +160,13 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               )}
             </div>
 
-            <div className="mt-4 flex items-center gap-1.5 text-[14px] font-semibold text-[var(--label-2)]">
-              <Sparkles className="w-4 h-4 text-[var(--teal)]" />
-              <span>{isJee ? 'Potential Percentile Band' : nonJee?.headlineLabel}</span>
+            <div className="mt-4 text-[13px] font-semibold text-[var(--label-2)]">
+              {isJee ? 'Potential Percentile Band' : nonJee?.headlineLabel}
             </div>
 
             <div
               data-testid="overview-percentile-headline"
-              className="mt-1.5 text-[42px] sm:text-[50px] font-bold text-[var(--teal)] tracking-[-0.03em] leading-none tabular-nums"
+              className="mt-1.5 text-[42px] sm:text-[52px] font-extrabold text-[var(--teal)] tracking-[-0.035em] leading-none tabular-nums"
             >
               {isJee && jee ? jee.bandDisplay : nonJee?.headlineValue}
             </div>
@@ -190,7 +180,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             </p>
             {isJee && jee && (
               <div className="apple-inset-card px-3.5 py-2 shrink-0 text-right tabular-nums">
-                <div className="text-[12px] font-medium text-[var(--label-2)]">
+                <div className="text-[12px] font-mono font-medium text-[var(--label-2)]">
                   Scaled {jee.scaledScore300}/300
                 </div>
                 <div
@@ -206,21 +196,20 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         </div>
       </div>
 
-      {/* Row 2: 3x2 Core KPI Grid (Clean Typographic Hierarchy, No Decorative Icon Boxes) */}
+      {/* Row 2: 3x2 Precision KPI Grid (Editorial Typography First, Zero Decorative Icon Chrome) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {/* Card 1: Benchmark Rank / Exam Tier */}
-        <div className="apple-card p-5 flex flex-col justify-between min-h-[124px]">
+        <div className="apple-card p-4.5 flex flex-col justify-between min-h-[110px]">
           <div className="flex items-center justify-between gap-2">
-            <span className="flex items-center gap-1.5 text-[13px] font-semibold text-[var(--label-2)]">
-              <Trophy className="w-4 h-4 text-[var(--indigo)]" />
+            <span className="text-[12.5px] font-semibold text-[var(--label-2)]">
               {isJee ? '2026 Benchmark AIR' : nonJee?.secondaryRankLabel || 'Benchmark Tier'}
             </span>
             <GlassPopover>
               <GlassPopoverTrigger
                 aria-label="Benchmark AIR methodology"
-                className="!h-8 w-8 !px-0"
+                className="!h-7 w-7 !px-0 !shadow-none !border-transparent bg-transparent text-[var(--label-3)] hover:text-[var(--label)]"
               >
-                <Info className="w-4 h-4" />
+                <Info className="w-3.5 h-3.5" />
               </GlassPopoverTrigger>
               <GlassPopoverContent over="edge" side="bottom" align="end" className="w-72">
                 <GlassPopoverTitle>
@@ -246,37 +235,35 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             <div className="tabular-nums">
               {isJee && jee ? (
                 <>
-                  <span className="text-[28px] font-bold text-[var(--label)] tracking-tight leading-none">
+                  <span className="text-[28px] font-bold text-[var(--label)] tracking-[-0.03em] leading-none">
                     {jee.estimatedAir.toLocaleString('en-IN')}
                   </span>
-                  <span className="text-[13px] text-[var(--label-2)] ml-1">/15.38L</span>
+                  <span className="text-[13px] font-mono text-[var(--label-2)] ml-1">/15.38L</span>
                 </>
               ) : (
-                <span className="text-[24px] font-bold text-[var(--label)] tracking-tight leading-none">
+                <span className="text-[24px] font-bold text-[var(--label)] tracking-[-0.025em] leading-none">
                   {nonJee?.secondaryRankValue}
                 </span>
               )}
             </div>
             {isJee && (
-              <GlassButton
-                size="sm"
-                material="tinted"
-                className="bg-[var(--glass-btn-surface)] text-[var(--label)]"
+              <button
+                type="button"
                 onClick={onOpenShiftMatrix}
                 data-testid="view-shift-matrix-btn"
-                icon={<ChevronRight />}
+                className="inline-flex items-center gap-0.5 text-[12.5px] font-semibold text-[var(--accent-text)] hover:underline cursor-pointer"
               >
-                View
-              </GlassButton>
+                <span>Matrix</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
             )}
           </div>
         </div>
 
         {/* Card 2: Questions Attempted */}
-        <div className="apple-card p-5 flex flex-col justify-between min-h-[124px]">
+        <div className="apple-card p-4.5 flex flex-col justify-between min-h-[110px]">
           <div className="flex items-center justify-between gap-2">
-            <span className="flex items-center gap-1.5 text-[13px] font-semibold text-[var(--label-2)]">
-              <HelpCircle className="w-4 h-4 text-[var(--accent-text)]" />
+            <span className="text-[12.5px] font-semibold text-[var(--label-2)]">
               Questions Attempted
             </span>
             <span className="text-[12px] font-mono text-[var(--label-2)] tabular-nums">
@@ -285,92 +272,110 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           </div>
           <div className="mt-4 flex items-baseline justify-between tabular-nums">
             <div>
-              <span data-testid="overview-attempted" className="text-[28px] font-bold text-[var(--label)] tracking-tight leading-none">
+              <span
+                data-testid="overview-attempted"
+                className="text-[28px] font-bold text-[var(--label)] tracking-[-0.03em] leading-none"
+              >
                 {analytics.attempted}
               </span>
-              <span className="text-[14px] text-[var(--label-2)] ml-1">/{analytics.totalQuestions}</span>
+              <span className="text-[14px] font-mono text-[var(--label-2)] ml-1">
+                /{analytics.totalQuestions}
+              </span>
             </div>
-            <span className="text-[13px] text-[var(--label-2)]">{analytics.unattempted} skipped</span>
+            <span className="text-[12.5px] text-[var(--label-2)]">{analytics.unattempted} skipped</span>
           </div>
         </div>
 
         {/* Card 3: Accuracy */}
-        <div className="apple-card p-5 flex flex-col justify-between min-h-[124px]">
+        <div className="apple-card p-4.5 flex flex-col justify-between min-h-[110px]">
           <div className="flex items-center justify-between gap-2">
-            <span className="flex items-center gap-1.5 text-[13px] font-semibold text-[var(--label-2)]">
-              <Target className="w-4 h-4 text-[var(--purple)]" />
+            <span className="text-[12.5px] font-semibold text-[var(--label-2)]">
               Accuracy
             </span>
-            {mode === 'comparative' && isJee && (
+            {mode === 'comparative' && isJee ? (
               <span className="text-[12px] font-mono font-semibold text-[var(--green)] tabular-nums">
                 Topper {QUIZRR_CBT_BENCHMARKS.topper.accuracy}%
+              </span>
+            ) : (
+              <span className="text-[12px] font-mono text-[var(--label-2)] tabular-nums">
+                {analytics.correct}/{analytics.evaluatedAttempted} eval
               </span>
             )}
           </div>
           <div className="mt-4 flex items-baseline justify-between tabular-nums">
-            <span data-testid="overview-accuracy" className="text-[28px] font-bold text-[var(--label)] tracking-tight leading-none">
+            <span
+              data-testid="overview-accuracy"
+              className="text-[28px] font-bold text-[var(--label)] tracking-[-0.03em] leading-none"
+            >
               {analytics.accuracy.toFixed(2)}%
             </span>
-            <span className="text-[13px] text-[var(--label-2)]">
-              {analytics.correct}/{analytics.evaluatedAttempted} eval
+            <span className="text-[12.5px] text-[var(--label-2)]">
+              {analytics.accuracy >= 80 ? 'Strong precision' : 'Room to tighten'}
             </span>
           </div>
         </div>
 
         {/* Card 4: Positive Score */}
-        <div className="apple-card p-5 flex flex-col justify-between min-h-[124px]">
+        <div className="apple-card p-4.5 flex flex-col justify-between min-h-[110px]">
           <div className="flex items-center justify-between gap-2">
-            <span className="flex items-center gap-1.5 text-[13px] font-semibold text-[var(--label-2)]">
-              <ListChecks className="w-4 h-4 text-[var(--green)]" />
+            <span className="text-[12.5px] font-semibold text-[var(--label-2)]">
               Positive Score
             </span>
             <span className="text-[12px] font-semibold text-[var(--green)]">Earned</span>
           </div>
           <div className="mt-4 flex items-baseline justify-between tabular-nums">
             <div>
-              <span data-testid="overview-positive-score" className="text-[28px] font-bold text-[var(--label)] tracking-tight leading-none">
+              <span
+                data-testid="overview-positive-score"
+                className="text-[28px] font-bold text-[var(--label)] tracking-[-0.03em] leading-none"
+              >
                 {analytics.positiveScore}
               </span>
-              <span className="text-[14px] text-[var(--label-2)] ml-1">/{analytics.maxScore}</span>
+              <span className="text-[14px] font-mono text-[var(--label-2)] ml-1">
+                /{analytics.maxScore}
+              </span>
             </div>
-            <span className="text-[13px] text-[var(--label-2)]">{analytics.correct} correct</span>
+            <span className="text-[12.5px] text-[var(--label-2)]">{analytics.correct} correct</span>
           </div>
         </div>
 
         {/* Card 5: Marks Lost */}
-        <div className="apple-card p-5 flex flex-col justify-between min-h-[124px]">
+        <div className="apple-card p-4.5 flex flex-col justify-between min-h-[110px]">
           <div className="flex items-center justify-between gap-2">
-            <span className="flex items-center gap-1.5 text-[13px] font-semibold text-[var(--label-2)]">
-              <XSquare className="w-4 h-4 text-[var(--orange)]" />
+            <span className="text-[12.5px] font-semibold text-[var(--label-2)]">
               Marks Lost
             </span>
-            <GlassButton
-              size="sm"
-              material="tinted"
+            <button
+              type="button"
               onClick={() => onNavigateTab('potential')}
-              className="bg-[var(--glass-btn-active)] text-[var(--accent-text)] text-[12px] font-semibold"
+              className="inline-flex items-center gap-1 text-[12px] font-semibold text-[var(--accent-text)] hover:underline cursor-pointer"
             >
-              Simulate Recovery
-            </GlassButton>
+              <span>Simulate recovery</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
           </div>
           <div className="mt-4 flex items-baseline justify-between tabular-nums">
             <div>
-              <span data-testid="overview-marks-lost" className="text-[28px] font-bold text-[var(--label)] tracking-tight leading-none">
+              <span
+                data-testid="overview-marks-lost"
+                className="text-[28px] font-bold text-[var(--label)] tracking-[-0.03em] leading-none"
+              >
                 {analytics.marksLost}
               </span>
-              <span className="text-[14px] text-[var(--label-2)] ml-1">/{analytics.maxScore}</span>
+              <span className="text-[14px] font-mono text-[var(--label-2)] ml-1">
+                /{analytics.maxScore}
+              </span>
             </div>
-            <span className="text-[13px] font-medium text-[var(--red)]">
+            <span className="text-[12.5px] font-medium text-[var(--red)]">
               {analytics.incorrect} wrong penalty
             </span>
           </div>
         </div>
 
         {/* Card 6: Active Time */}
-        <div className="apple-card p-5 flex flex-col justify-between min-h-[124px]">
+        <div className="apple-card p-4.5 flex flex-col justify-between min-h-[110px]">
           <div className="flex items-center justify-between gap-2">
-            <span className="flex items-center gap-1.5 text-[13px] font-semibold text-[var(--label-2)]">
-              <Clock className="w-4 h-4 text-[var(--orange)]" />
+            <span className="text-[12.5px] font-semibold text-[var(--label-2)]">
               Active Time
             </span>
             <span className="text-[12px] font-mono text-[var(--label-2)] tabular-nums">
@@ -379,12 +384,12 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           </div>
           <div className="mt-4 flex items-baseline justify-between tabular-nums">
             <div>
-              <span className="text-[28px] font-bold text-[var(--label)] tracking-tight leading-none">
+              <span className="text-[28px] font-bold text-[var(--label)] tracking-[-0.03em] leading-none">
                 {timeFormatted.value}
               </span>
               <span className="text-[14px] text-[var(--label-2)] ml-1">{timeFormatted.unit}</span>
             </div>
-            <span className="text-[13px] text-[var(--label-2)]">
+            <span className="text-[12.5px] text-[var(--label-2)]">
               {analytics.timeBudgetPct.unattempted}% on skipped
             </span>
           </div>

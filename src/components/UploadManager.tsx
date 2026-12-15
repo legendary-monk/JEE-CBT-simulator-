@@ -4,12 +4,10 @@
  */
 
 import React, { useState, useRef, useEffect, useMemo } from 'react';
-import { Field, FieldLabel } from '@ui-sdk/react/field';
 import { parseTexFile } from '../utils/latexParser';
 import { ExamConfig, ExamPreset, MarkingScheme, ParseResult, Test } from '../types';
 import { EXAM_PRESETS } from '../data/jeeAtlasData';
 import { SAMPLE_TEX_CONTENT } from '../data/sampleTex';
-import { serializeTestToTex } from '../data/pastPapers';
 
 // Liquid Glass UI
 import {
@@ -397,7 +395,7 @@ export const UploadManager: React.FC<UploadManagerProps> = ({
           </GlassPopover>
 
           <GlassButton
-            size="lg"
+            size="md"
             material="tinted"
             icon={<Wand2 />}
             iconPosition="start"
@@ -424,10 +422,13 @@ export const UploadManager: React.FC<UploadManagerProps> = ({
           <section className="apple-card p-5 space-y-4">
             <h2 className="text-sm font-semibold text-[var(--label)]">Session Details</h2>
             <div className="space-y-4">
-              <Field invalid={!candidateName.trim() && Boolean(formError)}>
-                <FieldLabel className="block text-xs font-medium text-[var(--label-2)] mb-1.5">
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="candidate-name-input"
+                  className="block text-xs font-medium text-[var(--label-2)]"
+                >
                   Candidate Name
-                </FieldLabel>
+                </label>
                 <GlassInput
                   id="candidate-name-input"
                   size="md"
@@ -442,8 +443,10 @@ export const UploadManager: React.FC<UploadManagerProps> = ({
                   placeholder="Enter your name"
                   className="w-full bg-[var(--glass-btn-surface)] text-[var(--label)]"
                 />
-                <GlassInputError>Enter a candidate name before launching.</GlassInputError>
-              </Field>
+                {!candidateName.trim() && Boolean(formError) && (
+                  <GlassInputError>Enter a candidate name before launching.</GlassInputError>
+                )}
+              </div>
 
               <div>
                 <label htmlFor="paper-title-input" className="block text-xs font-medium text-[var(--label-2)] mb-1.5">
@@ -760,11 +763,12 @@ export const UploadManager: React.FC<UploadManagerProps> = ({
                               >
                                 <GlassButtonGroupItem
                                   type="button"
-                                  onClick={() => {
-                                    const rawTex =
-                                      t.id === 'demo-jee-test-v3'
-                                        ? SAMPLE_TEX_CONTENT
-                                        : serializeTestToTex(t);
+                                  onClick={async () => {
+                                    let rawTex = SAMPLE_TEX_CONTENT;
+                                    if (t.id !== 'demo-jee-test-v3') {
+                                      const { serializeTestToTex } = await import('../data/pastPapers');
+                                      rawTex = serializeTestToTex(t);
+                                    }
                                     setActiveTab('paste');
                                     setPasteContent(rawTex);
                                     runStrictParse(rawTex);

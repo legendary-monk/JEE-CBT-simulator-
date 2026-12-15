@@ -32,6 +32,17 @@ export async function saveTest(test: Test): Promise<void> {
   await db.put('tests', test);
 }
 
+export async function saveTestsBatch(tests: Test[]): Promise<void> {
+  if (tests.length === 0) return;
+  const db = await getDB();
+  const tx = db.transaction('tests', 'readwrite');
+  const store = tx.objectStore('tests');
+  for (const test of tests) {
+    store.put(test);
+  }
+  await tx.done;
+}
+
 export async function getAllTests(): Promise<Test[]> {
   const db = await getDB();
   return db.getAll('tests');

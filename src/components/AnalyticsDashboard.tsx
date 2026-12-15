@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { useMemo, useState, useEffect, lazy, Suspense } from 'react';
 import {
   ArrowLeft,
   LayoutGrid,
@@ -23,10 +23,9 @@ import {
 } from 'lucide-react';
 import { Attempt, ErrorTag, Test } from '../types';
 import { deriveAttemptAnalytics } from '../utils/analyticsEngine';
-import { downloadAnalysisReport } from '../utils/reportExporter';
 import { saveAttempt } from '../db';
 
-// Liquid Glass UI (functional layer controls)
+// Zero-canvas GPU-composited optical controls
 import {
   GlassButton,
   GlassButtonGroup,
@@ -44,26 +43,31 @@ import {
 } from '@/components/liquid-glass/glass-dropdown-menu';
 
 import { OverviewView } from './analytics/OverviewView';
-import { PerformanceView } from './analytics/PerformanceView';
-import { ScorePotentialView } from './analytics/ScorePotentialView';
-import { AttemptAnalysisView } from './analytics/AttemptAnalysisView';
-import { TimeAnalysisView } from './analytics/TimeAnalysisView';
-import { DifficultyView } from './analytics/DifficultyView';
-import { SubjectMovementView } from './analytics/SubjectMovementView';
-import { ShiftMatrixModal } from './analytics/ShiftMatrixModal';
 
-interface AnalyticsDashboardProps {
-  attempts: Attempt[];
-  tests: Test[];
-  initialSelectedAttemptId?: string | null;
-  onReviewAttempt: (attempt: Attempt) => void;
-  onDeleteAttempt: (attemptId: string) => void;
-  onLaunchPractice: () => void;
-  onAttemptUpdated: (updated: Attempt) => void;
-  onReportDownloaded?: (filename: string) => void;
-}
+// Lazy-loaded chart-heavy analytics sections (keeps Recharts completely out of first paint)
+const PerformanceView = lazy(() =>
+  import('./analytics/PerformanceView').then((m) => ({ default: m.PerformanceView }))
+);
+const ScorePotentialView = lazy(() =>
+  import('./analytics/ScorePotentialView').then((m) => ({ default: m.ScorePotentialView }))
+);
+const AttemptAnalysisView = lazy(() =>
+  import('./analytics/AttemptAnalysisView').then((m) => ({ default: m.AttemptAnalysisView }))
+);
+const TimeAnalysisView = lazy(() =>
+  import('./analytics/TimeAnalysisView').then((m) => ({ default: m.TimeAnalysisView }))
+);
+const DifficultyView = lazy(() =>
+  import('./analytics/DifficultyView').then((m) => ({ default: m.DifficultyView }))
+);
+const SubjectMovementView = lazy(() =>
+  import('./analytics/SubjectMovementView').then((m) => ({ default: m.SubjectMovementView }))
+);
+const ShiftMatrixModal = lazy(() =>
+  import('./analytics/ShiftMatrixModal').then((m) => ({ default: m.ShiftMatrixModal }))
+);
 
-type SectionKey =
+export type SectionKey =
   | 'overview'
   | 'performance'
   | 'potential'
@@ -71,6 +75,18 @@ type SectionKey =
   | 'time'
   | 'difficulty'
   | 'movement';
+
+interface AnalyticsDashboardProps {
+  attempts: Attempt[];
+  tests: Test[];
+  initialSelectedAttemptId?: string | null;
+  requestedSection?: { section: SectionKey; nonce: number } | null;
+  onReviewAttempt: (attempt: Attempt) => void;
+  onDeleteAttempt: (attemptId: string) => void;
+  onLaunchPractice: () => void;
+  onAttemptUpdated: (updated: Attempt) => void;
+  onReportDownloaded?: (filename: string) => void;
+}
 
 const NAV_ITEMS: {
   id: SectionKey;
@@ -87,10 +103,19 @@ const NAV_ITEMS: {
   { id: 'movement', label: 'Subject Movement', shortLabel: 'Movement', icon: GitCommitHorizontal },
 ];
 
+const SectionFallback: React.FC = () => (
+  <div className="apple-card p-10 min-h-[340px] flex items-center justify-center">
+    <span className="text-[13px] font-medium text-[var(--label-2)]">
+      Loading telemetry visualization…
+    </span>
+  </div>
+);
+
 export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
   attempts,
   tests,
   initialSelectedAttemptId = null,
+  requestedSection = null,
   onReviewAttempt,
   onDeleteAttempt,
   onLaunchPractice,
@@ -120,6 +145,12 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
   const [viewMode, setViewMode] = useState<'personal' | 'comparative'>('personal');
   const [shiftMatrixOpen, setShiftMatrixOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
+
+  useEffect(() => {
+    if (requestedSection) {
+      setActiveSection(requestedSection.section);
+    }
+  }, [requestedSection]);
 
   useEffect(() => {
     if (initialSelectedAttemptId && submittedAttempts.some((a) => a.id === initialSelectedAttemptId)) {
@@ -153,7 +184,6 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
     return deriveAttemptAnalytics(activeAttempt, activeTest);
   }, [activeAttempt, activeTest]);
 
-  // Concise single-line label so GlassSelect never wraps onto two lines
   const attemptSelectOptions = useMemo(
     () =>
       submittedAttempts.map((att) => {
@@ -189,8 +219,9 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
     onAttemptUpdated(updatedAttempt);
   };
 
-  const handleDownloadReport = () => {
+  const handleDownloadReport = async () => {
     if (!analytics || !activeAttempt) return;
+    const { downloadAnalysisReport } = await import('../utils/reportExporter');
     const filename = downloadAnalysisReport(analytics, activeAttempt);
     if (onReportDownloaded) onReportDownloaded(filename);
   };
@@ -227,174 +258,49 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
     <div className="flex flex-col lg:flex-row gap-5 items-start">
       {/* Compact Narrow Viewport (< 1024px) Header + Horizontal Section Switcher */}
       {!isDesktop && (
-      <div className="w-full space-y-3">
-        <div className="apple-card p-4 space-y-3">
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <h1 className="text-[20px] font-bold text-[var(--label)] tracking-tight leading-tight">
-                Test Analysis
-              </h1>
-              <p className="text-[13px] text-[var(--label-2)] truncate mt-0.5" title={analytics.testName}>
-                {analytics.testName}
-              </p>
-            </div>
-            <GlassButtonGroup
-              size="sm"
-              material="tinted"
-              className="bg-[var(--glass-btn-surface)] text-[var(--label)]"
-              aria-label="Attempt actions"
-            >
-              <GlassButtonGroupItem
-                aria-label="Export HTML report"
-                onClick={handleDownloadReport}
-              >
-                <Download />
-              </GlassButtonGroupItem>
-              <GlassButtonGroupItem
-                aria-label="View solutions and answer key"
-                onClick={() => onReviewAttempt(activeAttempt)}
-              >
-                <BookOpen />
-              </GlassButtonGroupItem>
-              <GlassDropdownMenu over="edge">
-                <GlassDropdownMenuTrigger asChild>
-                  <GlassButtonGroupItem aria-label="More attempt actions">
-                    <MoreHorizontal />
-                  </GlassButtonGroupItem>
-                </GlassDropdownMenuTrigger>
-                <GlassDropdownMenuContent align="end">
-                  <GlassDropdownMenuItem onSelect={handleDownloadReport}>
-                    <Download />
-                    Export HTML Report
-                  </GlassDropdownMenuItem>
-                  <GlassDropdownMenuItem onSelect={() => onReviewAttempt(activeAttempt)}>
-                    <BookOpen />
-                    View Solutions
-                  </GlassDropdownMenuItem>
-                  <GlassDropdownMenuSeparator />
-                  <GlassDropdownMenuItem
-                    destructive
-                    onSelect={() => onDeleteAttempt(activeAttempt.id)}
-                  >
-                    <Trash2 />
-                    Delete Attempt
-                  </GlassDropdownMenuItem>
-                </GlassDropdownMenuContent>
-              </GlassDropdownMenu>
-            </GlassButtonGroup>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
-            <GlassSelect
-              label={
-                <span className="text-[12px] font-medium text-[var(--label-2)]">
-                  Attempt Record
-                </span>
-              }
-              options={attemptSelectOptions}
-              value={activeAttempt.id}
-              onValueChange={(next) => {
-                if (next) setSelectedAttemptId(next);
-              }}
-              placeholder="Select attempt"
-              className="w-full"
-            />
-            <GlassTabs
-              aria-label="Analysis comparison mode"
-              size="md"
-              value={viewMode}
-              onValueChange={(next) => setViewMode(next)}
-              highlightClassName="bg-[var(--bg-cell)] dark:bg-[var(--bg-elevated)] shadow-xs"
-              className="w-full grid grid-cols-2"
-              options={[
-                { value: 'personal', label: <span>Personal</span> },
-                { value: 'comparative', label: <span>Comparative</span> },
-              ]}
-            />
-          </div>
-        </div>
-
-        {/* Horizontal scrollable section selector for narrow viewports (44px touch height) */}
-        <nav
-          aria-label="Test analysis sections"
-          className="flex items-center gap-2 overflow-x-auto pb-1 -mx-1 px-1"
-        >
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const isActive = activeSection === item.id;
-            return (
-              <GlassButton
-                key={item.id}
-                size="sm"
-                material="tinted"
-                aria-current={isActive ? 'page' : undefined}
-                onClick={() => setActiveSection(item.id)}
-                icon={<Icon />}
-                iconPosition="start"
-                className={`min-h-[40px] shrink-0 whitespace-nowrap font-semibold ${
-                  isActive
-                    ? 'bg-[var(--accent-fill)] text-white'
-                    : 'bg-[var(--glass-btn-surface)] text-[var(--label)]'
-                }`}
-              >
-                {item.shortLabel}
-              </GlassButton>
-            );
-          })}
-        </nav>
-      </div>
-      )}
-
-      {/* Wide Viewport (>= 1024px / lg) Collapsible macOS-Style Apple Sidebar */}
-      {isDesktop && (sidebarOpen ? (
-        <aside className="block w-[276px] shrink-0 apple-card p-4 space-y-4 sticky top-[116px]">
-          <div className="space-y-3">
-            {/* macOS Sidebar Title Row + Compact Collapse/More Controls */}
-            <div className="flex items-start justify-between gap-2">
+        <div className="w-full space-y-3">
+          <div className="apple-card p-4 space-y-3">
+            <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <h1 className="text-[20px] font-bold text-[var(--label)] tracking-[-0.02em] leading-tight">
+                <h1 className="text-[20px] font-bold text-[var(--label)] tracking-tight leading-tight">
                   Test Analysis
                 </h1>
-                <p className="text-[12px] text-[var(--label-2)] mt-0.5 truncate" title={analytics.testName}>
+                <p className="text-[13px] text-[var(--label-2)] truncate mt-0.5" title={analytics.testName}>
                   {analytics.testName}
                 </p>
               </div>
               <GlassButtonGroup
                 size="sm"
                 material="tinted"
-                aria-label="Sidebar controls"
-                className="shrink-0 bg-[var(--glass-btn-surface)] text-[var(--label)]"
+                className="bg-[var(--glass-btn-surface)] text-[var(--label)]"
+                aria-label="Attempt actions"
               >
                 <GlassButtonGroupItem
-                  aria-label="Hide analysis sidebar"
-                  title="Hide Sidebar"
-                  data-testid="toggle-sidebar-btn"
-                  onClick={() => setSidebarOpen(false)}
+                  aria-label="Export HTML report"
+                  onClick={() => void handleDownloadReport()}
                 >
-                  <PanelLeftClose />
+                  <Download />
                 </GlassButtonGroupItem>
-                <GlassButtonGroupSeparator />
+                <GlassButtonGroupItem
+                  aria-label="View solutions and answer key"
+                  onClick={() => onReviewAttempt(activeAttempt)}
+                >
+                  <BookOpen />
+                </GlassButtonGroupItem>
                 <GlassDropdownMenu over="edge">
                   <GlassDropdownMenuTrigger asChild>
-                    <GlassButtonGroupItem
-                      data-testid="attempt-more-menu-btn"
-                      aria-label="More attempt actions"
-                    >
+                    <GlassButtonGroupItem aria-label="More attempt actions">
                       <MoreHorizontal />
                     </GlassButtonGroupItem>
                   </GlassDropdownMenuTrigger>
                   <GlassDropdownMenuContent align="end">
-                    <GlassDropdownMenuItem onSelect={onLaunchPractice}>
-                      <ArrowLeft />
-                      Open Test Arena
-                    </GlassDropdownMenuItem>
-                    <GlassDropdownMenuItem onSelect={handleDownloadReport}>
+                    <GlassDropdownMenuItem onSelect={() => void handleDownloadReport()}>
                       <Download />
                       Export HTML Report
                     </GlassDropdownMenuItem>
                     <GlassDropdownMenuItem onSelect={() => onReviewAttempt(activeAttempt)}>
                       <BookOpen />
-                      View Full Solutions
+                      View Solutions
                     </GlassDropdownMenuItem>
                     <GlassDropdownMenuSeparator />
                     <GlassDropdownMenuItem
@@ -409,135 +315,269 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
               </GlassButtonGroup>
             </div>
 
-            {/* Balanced Primary Attempt Actions (Export & Solutions) */}
-            <div className="grid grid-cols-2 gap-2">
-              <GlassButton
-                size="sm"
-                material="tinted"
-                data-testid="download-report-btn"
-                icon={<Download />}
-                iconPosition="start"
-                onClick={handleDownloadReport}
-                title="Export self-contained HTML analysis report"
-                className="w-full justify-center bg-[var(--glass-btn-surface)] text-[var(--label)]"
-              >
-                Export
-              </GlassButton>
-              <GlassButton
-                size="sm"
-                material="tinted"
-                icon={<BookOpen />}
-                iconPosition="start"
-                onClick={() => onReviewAttempt(activeAttempt)}
-                title="View full solutions and official answer key"
-                className="w-full justify-center bg-[var(--glass-btn-surface)] text-[var(--label)]"
-              >
-                Solutions
-              </GlassButton>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
+              <GlassSelect
+                label={
+                  <span className="text-[12px] font-medium text-[var(--label-2)]">
+                    Attempt Record
+                  </span>
+                }
+                options={attemptSelectOptions}
+                value={activeAttempt.id}
+                onValueChange={(next) => {
+                  if (next) setSelectedAttemptId(next);
+                }}
+                placeholder="Select attempt"
+                className="w-full"
+              />
+              <GlassTabs
+                aria-label="Analysis comparison mode"
+                size="md"
+                value={viewMode}
+                onValueChange={(next) => setViewMode(next)}
+                highlightClassName="bg-[var(--bg-cell)] dark:bg-[var(--bg-elevated)] shadow-xs"
+                className="w-full grid grid-cols-2"
+                options={[
+                  { value: 'personal', label: <span>Personal</span> },
+                  { value: 'comparative', label: <span>Comparative</span> },
+                ]}
+              />
             </div>
-
-            {/* Single-line Liquid Glass Attempt Selector */}
-            <GlassSelect
-              label={
-                <span className="text-[12px] font-medium text-[var(--label-2)]">
-                  Attempt Record
-                </span>
-              }
-              options={attemptSelectOptions}
-              value={activeAttempt.id}
-              onValueChange={(next) => {
-                if (next) setSelectedAttemptId(next);
-              }}
-              placeholder="Select attempt"
-              className="w-full"
-            />
-
-            {/* Personal | Comparative Mode Switcher */}
-            <GlassTabs
-              aria-label="Analysis comparison mode"
-              size="md"
-              value={viewMode}
-              onValueChange={(next) => setViewMode(next)}
-              highlightClassName="bg-[var(--bg-cell)] dark:bg-[var(--bg-elevated)] shadow-xs"
-              className="w-full grid grid-cols-2"
-              options={[
-                {
-                  value: 'personal',
-                  label: (
-                    <span data-testid="toggle-personal" className="inline-flex items-center justify-center w-full">
-                      Personal
-                    </span>
-                  ),
-                },
-                {
-                  value: 'comparative',
-                  label: (
-                    <span data-testid="toggle-comparative" className="inline-flex items-center justify-center w-full">
-                      Comparative
-                    </span>
-                  ),
-                },
-              ]}
-            />
           </div>
 
-          {/* 7 Liquid Glass Sidebar Section Options */}
-          <nav aria-label="Test analysis sections" className="space-y-1.5 pt-1">
+          <nav
+            aria-label="Test analysis sections"
+            className="flex items-center gap-1.5 overflow-x-auto pb-1 -mx-1 px-1"
+          >
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const isActive = activeSection === item.id;
               return (
-                <GlassButton
+                <button
                   key={item.id}
-                  size="sm"
-                  material="tinted"
-                  tempo="quick"
-                  icon={<Icon />}
-                  iconPosition="start"
-                  data-testid={`nav-section-${item.id}`}
+                  type="button"
                   aria-current={isActive ? 'page' : undefined}
                   onClick={() => setActiveSection(item.id)}
-                  className={`w-full justify-start rounded-xl px-3.5 min-h-[38px] text-[13px] whitespace-nowrap ${
+                  className={`sidebar-nav-row min-h-[38px] px-3 rounded-full shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 text-[12.5px] font-medium cursor-pointer ${
                     isActive
-                      ? 'bg-[var(--glass-btn-active)] text-[var(--accent-text)] font-semibold'
-                      : 'bg-[var(--glass-btn-subtle)] text-[var(--label)] font-medium'
+                      ? 'bg-[var(--accent-fill)] text-white border-transparent'
+                      : 'bg-[var(--glass-btn-surface)] border border-[var(--separator)] text-[var(--label)]'
                   }`}
                 >
-                  {item.label}
-                </GlassButton>
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span>{item.shortLabel}</span>
+                </button>
               );
             })}
           </nav>
+        </div>
+      )}
 
-          {/* Bottom Exam Series Metadata */}
-          <div className="pt-3 border-t border-[var(--separator)]">
-            <div className="apple-inset-card p-3">
-              <div className="text-[12px] font-medium text-[var(--label-2)]">
-                Active Exam Series
+      {/* Wide Viewport (>= 1024px / lg) Collapsible Precision Sidebar */}
+      {isDesktop &&
+        (sidebarOpen ? (
+          <aside className="block w-[272px] shrink-0 apple-card p-4 space-y-4 sticky top-[102px]">
+            <div className="space-y-3">
+              {/* Sidebar Title Row + Compact Collapse/More Controls */}
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <h1 className="text-[19px] font-bold text-[var(--label)] tracking-[-0.025em] leading-tight">
+                    Test Analysis
+                  </h1>
+                  <p
+                    className="text-[12px] text-[var(--label-2)] mt-0.5 truncate"
+                    title={analytics.testName}
+                  >
+                    {analytics.testName}
+                  </p>
+                </div>
+                <GlassButtonGroup
+                  size="sm"
+                  material="tinted"
+                  aria-label="Sidebar controls"
+                  className="shrink-0 bg-[var(--glass-btn-surface)] text-[var(--label)]"
+                >
+                  <GlassButtonGroupItem
+                    aria-label="Hide analysis sidebar"
+                    title="Hide Sidebar"
+                    data-testid="toggle-sidebar-btn"
+                    onClick={() => setSidebarOpen(false)}
+                  >
+                    <PanelLeftClose />
+                  </GlassButtonGroupItem>
+                  <GlassButtonGroupSeparator />
+                  <GlassDropdownMenu over="edge">
+                    <GlassDropdownMenuTrigger asChild>
+                      <GlassButtonGroupItem
+                        data-testid="attempt-more-menu-btn"
+                        aria-label="More attempt actions"
+                      >
+                        <MoreHorizontal />
+                      </GlassButtonGroupItem>
+                    </GlassDropdownMenuTrigger>
+                    <GlassDropdownMenuContent align="end">
+                      <GlassDropdownMenuItem onSelect={onLaunchPractice}>
+                        <ArrowLeft />
+                        Open Test Arena
+                      </GlassDropdownMenuItem>
+                      <GlassDropdownMenuItem onSelect={() => void handleDownloadReport()}>
+                        <Download />
+                        Export HTML Report
+                      </GlassDropdownMenuItem>
+                      <GlassDropdownMenuItem onSelect={() => onReviewAttempt(activeAttempt)}>
+                        <BookOpen />
+                        View Full Solutions
+                      </GlassDropdownMenuItem>
+                      <GlassDropdownMenuSeparator />
+                      <GlassDropdownMenuItem
+                        destructive
+                        onSelect={() => onDeleteAttempt(activeAttempt.id)}
+                      >
+                        <Trash2 />
+                        Delete Attempt
+                      </GlassDropdownMenuItem>
+                    </GlassDropdownMenuContent>
+                  </GlassDropdownMenu>
+                </GlassButtonGroup>
               </div>
-              <div className="text-[14px] font-semibold text-[var(--label)] truncate mt-0.5">
-                {analytics.examLabel}
+
+              {/* Balanced Primary Attempt Actions */}
+              <div className="grid grid-cols-2 gap-2">
+                <GlassButton
+                  size="sm"
+                  material="tinted"
+                  data-testid="download-report-btn"
+                  icon={<Download />}
+                  iconPosition="start"
+                  onClick={() => void handleDownloadReport()}
+                  title="Export self-contained HTML analysis report"
+                  className="w-full justify-center bg-[var(--glass-btn-surface)] text-[var(--label)]"
+                >
+                  Export
+                </GlassButton>
+                <GlassButton
+                  size="sm"
+                  material="tinted"
+                  icon={<BookOpen />}
+                  iconPosition="start"
+                  onClick={() => onReviewAttempt(activeAttempt)}
+                  title="View full solutions and official answer key"
+                  className="w-full justify-center bg-[var(--glass-btn-surface)] text-[var(--label)]"
+                >
+                  Solutions
+                </GlassButton>
               </div>
-              <div className="text-[12px] text-[var(--label-2)] truncate mt-0.5 tabular-nums">
-                {analytics.candidateName} · {analytics.durationMinutes} min
+
+              {/* Single-line Attempt Selector */}
+              <GlassSelect
+                label={
+                  <span className="text-[11.5px] font-medium text-[var(--label-2)]">
+                    Attempt Record
+                  </span>
+                }
+                options={attemptSelectOptions}
+                value={activeAttempt.id}
+                onValueChange={(next) => {
+                  if (next) setSelectedAttemptId(next);
+                }}
+                placeholder="Select attempt"
+                className="w-full"
+              />
+
+              {/* Personal | Comparative Mode Switcher */}
+              <GlassTabs
+                aria-label="Analysis comparison mode"
+                size="sm"
+                value={viewMode}
+                onValueChange={(next) => setViewMode(next)}
+                highlightClassName="bg-[var(--bg-cell)] dark:bg-[var(--bg-elevated)] shadow-xs"
+                className="w-full grid grid-cols-2"
+                options={[
+                  {
+                    value: 'personal',
+                    label: (
+                      <span
+                        data-testid="toggle-personal"
+                        className="inline-flex items-center justify-center w-full"
+                      >
+                        Personal
+                      </span>
+                    ),
+                  },
+                  {
+                    value: 'comparative',
+                    label: (
+                      <span
+                        data-testid="toggle-comparative"
+                        className="inline-flex items-center justify-center w-full"
+                      >
+                        Comparative
+                      </span>
+                    ),
+                  },
+                ]}
+              />
+            </div>
+
+            {/* Clean macOS/Linear Navigation Rows (Zero Cards-Within-Cards Clutter) */}
+            <nav
+              aria-label="Test analysis sections"
+              className="space-y-0.5 pt-2 border-t border-[var(--separator)]"
+            >
+              {NAV_ITEMS.map((item) => {
+                const Icon = item.icon;
+                const isActive = activeSection === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    data-testid={`nav-section-${item.id}`}
+                    aria-current={isActive ? 'page' : undefined}
+                    onClick={() => setActiveSection(item.id)}
+                    className={`sidebar-nav-row w-full flex items-center gap-2.5 px-3 py-2 rounded-[10px] text-[13px] text-left cursor-pointer whitespace-nowrap ${
+                      isActive ? 'text-[var(--accent-text)] font-semibold' : 'text-[var(--label)] font-medium'
+                    }`}
+                  >
+                    <Icon
+                      className={`w-4 h-4 shrink-0 ${
+                        isActive ? 'text-[var(--accent-text)]' : 'text-[var(--label-3)]'
+                      }`}
+                    />
+                    <span className="truncate">{item.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+
+            {/* Bottom Exam Series Metadata */}
+            <div className="pt-3 border-t border-[var(--separator)]">
+              <div className="px-1 space-y-0.5">
+                <div className="text-[11px] font-medium text-[var(--label-3)]">
+                  Active Exam Series
+                </div>
+                <div className="text-[13px] font-semibold text-[var(--label)] truncate">
+                  {analytics.examLabel}
+                </div>
+                <div className="text-[12px] text-[var(--label-2)] truncate tabular-nums">
+                  {analytics.candidateName} · {analytics.durationMinutes} min
+                </div>
               </div>
             </div>
+          </aside>
+        ) : (
+          <div className="flex sticky top-[102px] shrink-0">
+            <GlassButton
+              size="sm"
+              material="tinted"
+              className="bg-[var(--glass-btn-surface)] text-[var(--label)]"
+              aria-label="Show analysis sidebar"
+              title="Show Sidebar"
+              data-testid="toggle-sidebar-btn"
+              onClick={() => setSidebarOpen(true)}
+              icon={<PanelLeftOpen />}
+            />
           </div>
-        </aside>
-      ) : (
-        <div className="flex sticky top-[116px] shrink-0">
-          <GlassButton
-            size="sm"
-            material="tinted"
-            className="bg-[var(--glass-btn-surface)] text-[var(--label)]"
-            aria-label="Show analysis sidebar"
-            title="Show Sidebar"
-            data-testid="toggle-sidebar-btn"
-            onClick={() => setSidebarOpen(true)}
-            icon={<PanelLeftOpen />}
-          />
-        </div>
-      ))}
+        ))}
 
       {/* Right Main Analysis Workspace */}
       <section className="flex-1 min-w-0 w-full">
@@ -550,37 +590,45 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
               onNavigateTab={(tab) => setActiveSection(tab as SectionKey)}
             />
           )}
-          {activeSection === 'performance' && (
-            <PerformanceView
-              analytics={analytics}
-              mode={viewMode}
-              onUpdateErrorTag={handleUpdateErrorTag}
-            />
-          )}
-          {activeSection === 'potential' && (
-            <ScorePotentialView analytics={analytics} mode={viewMode} />
-          )}
-          {activeSection === 'attempts' && (
-            <AttemptAnalysisView analytics={analytics} mode={viewMode} />
-          )}
-          {activeSection === 'time' && (
-            <TimeAnalysisView analytics={analytics} mode={viewMode} />
-          )}
-          {activeSection === 'difficulty' && (
-            <DifficultyView analytics={analytics} mode={viewMode} />
-          )}
-          {activeSection === 'movement' && (
-            <SubjectMovementView analytics={analytics} mode={viewMode} />
+          {activeSection !== 'overview' && (
+            <Suspense fallback={<SectionFallback />}>
+              {activeSection === 'performance' && (
+                <PerformanceView
+                  analytics={analytics}
+                  mode={viewMode}
+                  onUpdateErrorTag={handleUpdateErrorTag}
+                />
+              )}
+              {activeSection === 'potential' && (
+                <ScorePotentialView analytics={analytics} mode={viewMode} />
+              )}
+              {activeSection === 'attempts' && (
+                <AttemptAnalysisView analytics={analytics} mode={viewMode} />
+              )}
+              {activeSection === 'time' && (
+                <TimeAnalysisView analytics={analytics} mode={viewMode} />
+              )}
+              {activeSection === 'difficulty' && (
+                <DifficultyView analytics={analytics} mode={viewMode} />
+              )}
+              {activeSection === 'movement' && (
+                <SubjectMovementView analytics={analytics} mode={viewMode} />
+              )}
+            </Suspense>
           )}
         </div>
       </section>
 
-      {/* 2026 Shift Normalization & AIR Matrix Dialog */}
-      <ShiftMatrixModal
-        isOpen={shiftMatrixOpen}
-        onClose={() => setShiftMatrixOpen(false)}
-        analytics={analytics}
-      />
+      {/* Lazy-mounted 2026 Shift Normalization & AIR Matrix Dialog */}
+      {shiftMatrixOpen && (
+        <Suspense fallback={null}>
+          <ShiftMatrixModal
+            isOpen={shiftMatrixOpen}
+            onClose={() => setShiftMatrixOpen(false)}
+            analytics={analytics}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

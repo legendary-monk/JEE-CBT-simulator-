@@ -1,75 +1,135 @@
-import { Select, SelectContent, SelectItem, SelectLabel, SelectList, SelectTrigger, SelectValue } from '@ui-sdk/react/select'
-import type { CSSProperties, ReactNode } from 'react'
+import React, { useState, useRef, useEffect, useId } from 'react';
+import { createPortal } from 'react-dom';
+import { ChevronDown, Check } from 'lucide-react';
 
-import type { GlassTempo } from './engine'
-import { GlassPopupAnchor, GlassPopupSurface, useGlassPopup } from './glass-popup'
-
-export type GlassSelectOption = { value: string; label: ReactNode; disabled?: boolean }
-
-export type GlassSelectProps = {
-  label: ReactNode
-  options: GlassSelectOption[]
-  value?: string | null
-  defaultValue?: string | null
-  onValueChange?: (value: string | null) => void
-  placeholder?: string
-  disabled?: boolean
-  name?: string
-  /** `quick`: it opens in 250 ms and shuts in 200 (Emil Kowalski's timings for a list that opens), the same motion played faster. Default: the page's tempo (`setGlassTempo`), else `default`, the time it was made with. */
-  tempo?: GlassTempo
-  className?: string
+export interface GlassSelectOption {
+  value: string;
+  label: string;
 }
 
-export function GlassSelect({ label, options, value, defaultValue, onValueChange, placeholder, disabled, name, tempo, className = '' }: GlassSelectProps) {
-  const popup = useGlassPopup({ matchWidth: true, tempo })
-  const controlled = value !== undefined ? { value } : {}
-  const initial = defaultValue !== undefined ? { defaultValue } : {}
+export interface GlassSelectProps {
+  label?: React.ReactNode;
+  options: GlassSelectOption[];
+  value?: string;
+  onValueChange?: (value: string) => void;
+  placeholder?: string;
+  className?: string;
+  disabled?: boolean;
+}
+
+export const GlassSelect: React.FC<GlassSelectProps> = ({
+  label,
+  options,
+  value,
+  onValueChange,
+  placeholder = 'Select…',
+  className = '',
+  disabled = false,
+}) => {
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ top: number; left: number; width: number }>({ top: 0, left: 0, width: 180 });
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const id = useId();
+
+  const selected = options.find((o) => o.value === value);
+
+  useEffect(() => {
+    if (!open) return;
+    const updatePos = () => {
+      const rect = triggerRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const maxH = 260;
+      const spaceBelow = window.innerHeight - rect.bottom;
+      const top = spaceBelow < 160 && rect.top > maxH ? Math.max(8, rect.top - Math.min(maxH, options.length * 36 + 12) - 6) : rect.bottom + 6;
+      const width = Math.max(rect.width, 168);
+      const left = Math.min(rect.left, window.innerWidth - width - 12);
+      setPos({ top, left: Math.max(8, left), width });
+    };
+    updatePos();
+    const onPointerDown = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (triggerRef.current?.contains(t) || listRef.current?.contains(t)) return;
+      setOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
+    window.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('scroll', updatePos, true);
+    window.addEventListener('resize', updatePos);
+    return () => {
+      window.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('scroll', updatePos, true);
+      window.removeEventListener('resize', updatePos);
+    };
+  }, [open, options.length]);
 
   return (
-    <Select
-      {...controlled}
-      {...initial}
-      onValueChange={(next: unknown) => onValueChange?.((next as string | null) ?? null)}
-      placeholder={placeholder}
-      disabled={disabled}
-      name={name}
-    >
-      <div className={`flex w-64 flex-col gap-2 ${className}`}>
-        <SelectLabel className="text-sm font-medium text-neutral-900 dark:text-white">{label}</SelectLabel>
-        <SelectTrigger
-          data-glass-host=""
-          className="flex h-12 w-full cursor-pointer items-center justify-between rounded-full border border-black/10 bg-white/60 pr-4 pl-5 text-[15px] font-medium text-neutral-900 outline-none select-none focus-visible:ring-2 focus-visible:ring-[#3291FF] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/15 dark:bg-white/10 dark:text-white data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900"
-        >
-          <GlassPopupAnchor popup={popup} />
-          <SelectValue />
-          <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-4 shrink-0 opacity-60">
-            <path d="m6 9 6 6 6-6" />
-          </svg>
-        </SelectTrigger>
-      </div>
-      <SelectContent
-        data-glass-popup=""
-        data-glass-skip=""
-        sideOffset={12}
-        className="rounded-3xl p-1.5 text-[15px] text-neutral-900 outline-none data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900"
+    <div className={`inline-flex flex-col gap-1 ${className}`}>
+      {label ? (
+        <label htmlFor={id} className="block">
+          {label}
+        </label>
+      ) : null}
+      <button
+        id={id}
+        ref={triggerRef}
+        type="button"
+        role="combobox"
+        aria-expanded={open}
+        aria-haspopup="listbox"
+        disabled={disabled}
+        onClick={() => setOpen((o) => !o)}
+        className="opt-glass-input h-9 px-3 rounded-xl inline-flex items-center justify-between gap-2 text-[13px] font-medium text-[var(--label)] w-full cursor-pointer select-none disabled:opacity-45"
       >
-        <GlassPopupSurface popup={popup} />
-        <SelectList className="max-h-72 overflow-y-auto rounded-[18px] outline-none">
-          {options.map((o, i) => (
-            <SelectItem
-              key={o.value}
-              value={o.value}
-              disabled={o.disabled}
-              style={{ '--glass-i': i } as CSSProperties}
-              className="relative flex h-10 cursor-pointer items-center rounded-2xl px-3.5 font-medium outline-none select-none data-[disabled]:cursor-not-allowed data-[disabled]:opacity-40 data-[highlighted]:bg-black/8 data-[selected]:font-semibold dark:data-[highlighted]:bg-white/12"
-            >
-              {o.label}
-            </SelectItem>
-          ))}
-        </SelectList>
-      </SelectContent>
-    </Select>
-  )
-}
-
-export default GlassSelect
+        <span className="truncate">{selected ? selected.label : placeholder}</span>
+        <ChevronDown
+          className={`w-3.5 h-3.5 text-[var(--label-2)] shrink-0 transition-transform duration-150 ${
+            open ? 'rotate-180' : ''
+          }`}
+        />
+      </button>
+      {open &&
+        createPortal(
+          <div
+            ref={listRef}
+            role="listbox"
+            style={{ top: pos.top, left: pos.left, minWidth: pos.width }}
+            className="opt-glass-popover fixed z-[90] max-h-[260px] overflow-y-auto p-1 rounded-2xl view-smooth-enter"
+          >
+            {options.map((opt) => {
+              const active = opt.value === value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  role="option"
+                  aria-selected={active}
+                  onClick={() => {
+                    onValueChange?.(opt.value);
+                    setOpen(false);
+                    triggerRef.current?.focus();
+                  }}
+                  className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-[13px] text-left cursor-pointer transition-colors ${
+                    active
+                      ? 'bg-[var(--accent-tint)] text-[var(--accent-text)] font-semibold'
+                      : 'text-[var(--label)] hover:bg-[var(--fill-2)]'
+                  }`}
+                >
+                  <span className="truncate">{opt.label}</span>
+                  {active ? <Check className="w-3.5 h-3.5 shrink-0" /> : null}
+                </button>
+              );
+            })}
+          </div>,
+          document.body
+        )}
+    </div>
+  );
+};

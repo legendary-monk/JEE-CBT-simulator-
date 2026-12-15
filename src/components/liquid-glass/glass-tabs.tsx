@@ -1,91 +1,68 @@
-import { SegmentedControl, SegmentedControlItem } from '@ui-sdk/react/segmented-control'
-import type { ReactNode } from 'react'
+import React from 'react';
 
-import { GlassLens } from './glass-lens'
-
-export type GlassTabOption<T extends string> = { value: T; label: ReactNode; icon?: ReactNode; 'aria-label'?: string }
-
-export type GlassTabsProps<T extends string> = {
-  options: readonly GlassTabOption<T>[]
-  value: T | null
-  onValueChange: (value: T) => void
-  'aria-label': string
-  /** Side by side (default) or stacked. */
-  orientation?: 'horizontal' | 'vertical'
-  /** Submits the selected value under this name with the form around it. */
-  name?: string
-  size?: 'sm' | 'md' | 'lg'
-  /** Classes of the selected (resting) pill; its background colour is the lens colour. */
-  highlightClassName?: string
-  className?: string
+export interface GlassTabOption<T extends string = string> {
+  value: T;
+  label: React.ReactNode;
+  icon?: React.ReactNode;
+  disabled?: boolean;
 }
 
-const sizes = {
-  sm: 'h-7 px-3 text-xs gap-1.5 [&_svg]:size-3.5',
-  md: 'h-8 px-3.5 text-[13px] gap-1.5 [&_svg]:size-4',
-  lg: 'h-10 px-4 text-sm gap-2 [&_svg]:size-4',
+export interface GlassTabsProps<T extends string = string> {
+  value: T;
+  onValueChange: (value: T) => void;
+  options: GlassTabOption<T>[];
+  size?: 'sm' | 'md' | 'lg';
+  className?: string;
+  highlightClassName?: string;
+  'aria-label'?: string;
 }
 
-// Outer corners concentric with the pill items (`item half-height + p-1`).
-const stacked = {
-  sm: 'rounded-[18px]',
-  md: 'rounded-[20px]',
-  lg: 'rounded-[24px]',
-}
+const TAB_SIZE = {
+  sm: 'h-7 px-2.5 text-[12px] gap-1.5 [&_svg]:w-3.5 [&_svg]:h-3.5',
+  md: 'h-8 px-3 text-[12.5px] gap-1.5 [&_svg]:w-3.5 [&_svg]:h-3.5',
+  lg: 'h-9 px-3.5 text-[13px] gap-2 [&_svg]:w-4 [&_svg]:h-4',
+};
 
-export function GlassTabs<T extends string>({
-  options,
+export function GlassTabs<T extends string = string>({
   value,
   onValueChange,
-  orientation = 'horizontal',
-  name,
+  options,
   size = 'md',
-  highlightClassName = 'bg-white dark:bg-neutral-700',
   className = '',
-  ...aria
+  highlightClassName = '',
+  'aria-label': ariaLabel,
 }: GlassTabsProps<T>) {
-  const vertical = orientation === 'vertical'
-  const corners = /(^|\s)!?rounded-/.test(className) ? '' : vertical ? stacked[size] : 'rounded-full'
   return (
-    <SegmentedControl<T>
-      aria-label={aria['aria-label']}
-      value={value}
-      onValueChange={(next) => {
-        if (next !== null) onValueChange(next)
-      }}
-      orientation={orientation}
-      name={name}
-      data-glass-host=""
-      className={`relative isolate inline-flex ${vertical ? 'flex-col items-stretch' : 'items-center'} gap-1 ${corners} bg-black/[0.05] p-1 dark:bg-white/[0.08] ${className}`}
+    <div
+      role="tablist"
+      aria-label={ariaLabel}
+      className={`opt-glass-tabs inline-flex items-center p-[3px] rounded-full gap-0.5 ${className}`}
     >
-      <GlassLens value={value} orientation={orientation} />
-      {options.map((o) => {
-        const selected = o.value === value
+      {options.map((opt) => {
+        const isActive = opt.value === value;
         return (
-          <SegmentedControlItem
-            key={o.value}
-            value={o.value}
-            aria-label={o['aria-label']}
-            className={`relative inline-flex cursor-pointer items-center justify-center rounded-full font-semibold whitespace-nowrap transition-colors duration-200 outline-none [[data-glass-moving]_&]:transition-none select-none focus-visible:ring-2 focus-visible:ring-[#3291FF] [&_svg]:shrink-0 ${sizes[size]} ${
-              selected
-                ? 'text-neutral-900 dark:text-white [[data-glass-traveling]_&]:text-neutral-500 dark:[[data-glass-traveling]_&]:text-neutral-400'
-                : 'text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white'
+          <button
+            key={opt.value}
+            type="button"
+            role="tab"
+            aria-selected={isActive}
+            disabled={opt.disabled}
+            onClick={() => {
+              if (!opt.disabled && opt.value !== value) onValueChange(opt.value);
+            }}
+            className={`opt-glass-tab inline-flex items-center justify-center rounded-full whitespace-nowrap shrink-0 cursor-pointer select-none font-medium transition-[background-color,color,box-shadow,transform] duration-150 ${
+              TAB_SIZE[size]
+            } ${
+              isActive
+                ? `opt-glass-tab-active text-[var(--label)] font-semibold ${highlightClassName}`
+                : 'text-[var(--label-2)] hover:text-[var(--label)]'
             }`}
           >
-            {selected && (
-              <span
-                aria-hidden
-                data-glass-highlight=""
-                className={`absolute inset-0 rounded-full [[data-glass-moving]_&]:opacity-0 ${highlightClassName}`}
-              />
-            )}
-            {o.icon && <span className="relative z-20 flex">{o.icon}</span>}
-            {o.label !== undefined && o.label !== null && o.label !== '' && <span className="relative z-20">{o.label}</span>}
-          </SegmentedControlItem>
-        )
+            {opt.icon ? <span className="inline-flex shrink-0 opacity-85">{opt.icon}</span> : null}
+            <span>{opt.label}</span>
+          </button>
+        );
       })}
-    </SegmentedControl>
-  )
+    </div>
+  );
 }
-
-export default GlassTabs
