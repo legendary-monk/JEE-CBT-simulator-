@@ -29,7 +29,7 @@ interface PromptGeneratorModalProps {
   defaultPreset?: ExamPreset;
 }
 
-const PRESET_LIST: ExamPreset[] = ['jee-main', 'bitsat', 'kcet', 'jee-advanced', 'custom'];
+const PRESET_LIST: ExamPreset[] = ['jee-main', 'bitsat', 'kcet', 'jee-advanced', 'ugee', 'custom'];
 
 export const PromptGeneratorModal: React.FC<PromptGeneratorModalProps> = ({
   isOpen,

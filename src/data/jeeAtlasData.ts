@@ -535,6 +535,37 @@ export const EXAM_PRESETS: Record<ExamPreset, ExamPresetDefinition> = {
       subjectiveNegative: 0,
     },
   },
+  ugee: {
+    id: 'ugee',
+    label: 'IIITH UGEE',
+    shortLabel: 'UGEE',
+    tagline: '90 Qs (40 SUPR + 50 REAP) · 140 Marks · 60m + 120m Locked Sections',
+    subjectsHint: 'SUPR (Physics, Chemistry, Mathematics) & REAP (Linguistics, Logic, Science Comprehension, Data Interpretation)',
+    config: {
+      examType: 'ugee',
+      examLabel: 'IIITH UGEE',
+      durationMinutes: 180,
+      hasBonusSection: false,
+      bonusQuestionCount: 0,
+      strictTcsIonMode: true,
+      sectionTimings: [
+        { id: 'SUPR', label: 'SUPR', durationMinutes: 60, strictLock: true, noEarlySubmit: true },
+        { id: 'REAP', label: 'REAP', durationMinutes: 120, strictLock: true, noEarlySubmit: true },
+      ],
+      sectionalRulesNote:
+        'TCS iON CBT Mode: SUPR (60m, +1/-0.25) auto-locks and transitions to REAP (120m, +2/-0.5 MCQ, +2/0 Numerical). No early submit or return to SUPR.',
+    },
+    markingScheme: {
+      preset: 'ugee',
+      mcqPositive: 1,
+      mcqNegative: -0.25,
+      numericalPositive: 2,
+      numericalNegative: 0,
+      numericalNoNegative: true,
+      subjectivePositive: 2,
+      subjectiveNegative: 0,
+    },
+  },
   custom: {
     id: 'custom',
     label: 'Custom Exam',
@@ -660,6 +691,30 @@ export function evaluateNonJeeBenchmark(
       secondaryRankLabel: 'EST. ADV BAND',
       secondaryRankValue: airBand,
       tierDescription: tier,
+    };
+  }
+
+  if (examType === 'ugee') {
+    const normalized140 = maxScore > 0 ? Number(((score / maxScore) * 140).toFixed(2)) : 0;
+    let band = 'Below Cutoff Band';
+    let outcome = 'Clear both SUPR qualifying threshold and REAP shortlist cutoff for IIITH interviews.';
+    if (normalized140 >= 102) {
+      band = 'Top Interview Shortlist';
+      outcome = 'Strong IIIT Hyderabad Dual-Degree (CND/CLD/CSD/CHD) Interview Shortlist Zone';
+    } else if (normalized140 >= 84) {
+      band = 'Competitive Shortlist';
+      outcome = 'Solid Interview Shortlist Range (subject to clearing individual SUPR + REAP cutoffs)';
+    } else if (normalized140 >= 66) {
+      band = 'Borderline Cutoff';
+      outcome = 'Near Historical SUPR + REAP Cutoff Boundary · Push REAP accuracy above 75%';
+    }
+    return {
+      headlineValue: `${normalized140} / 140`,
+      headlineLabel: 'Scaled UGEE Total',
+      subtext: `Scaled from ${rawPct.toFixed(1)}% score efficiency (SUPR 40 + REAP 100 = 140 marks). IIITH evaluates SUPR and REAP cutoffs separately.`,
+      secondaryRankLabel: 'INTERVIEW BAND',
+      secondaryRankValue: band,
+      tierDescription: outcome,
     };
   }
 

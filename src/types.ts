@@ -7,7 +7,7 @@ export type AnswerType = 'mcq' | 'numerical' | 'subjective';
 
 export type DifficultyLevel = 'easy' | 'medium' | 'hard';
 
-export type ExamPreset = 'jee-main' | 'bitsat' | 'kcet' | 'jee-advanced' | 'custom';
+export type ExamPreset = 'jee-main' | 'bitsat' | 'kcet' | 'jee-advanced' | 'ugee' | 'custom';
 
 export type ErrorTag =
   | 'calculation_error'
@@ -36,11 +36,13 @@ export interface Question {
   id: string;
   subject: string;
   topic: string;
-  section?: string; // e.g. 'Section A', 'Section B', 'Bonus'
+  section?: string; // e.g. 'Section A', 'Section B', 'Bonus', 'SUPR', 'REAP'
   isBonus?: boolean;
   answerType: AnswerType;
   marks: number | null;
   negativeMarks?: number | null;
+  passageTitle?: string;
+  passage?: string;
   body: string;
   options: Option[];
   correctOptionId: string | null;
@@ -48,6 +50,14 @@ export interface Question {
   tolerance: number | null;
   modelAnswer: string | null;
   difficulty: DifficultyLevel | null;
+}
+
+export interface SectionTimingConfig {
+  id: string;
+  label: string;
+  durationMinutes: number;
+  strictLock?: boolean;
+  noEarlySubmit?: boolean;
 }
 
 export interface ExamConfig {
@@ -58,6 +68,8 @@ export interface ExamConfig {
   bonusQuestionCount: number;
   allowSkipSectionB?: boolean;
   sectionalRulesNote?: string;
+  sectionTimings?: SectionTimingConfig[];
+  strictTcsIonMode?: boolean;
 }
 
 export interface MarkingScheme {

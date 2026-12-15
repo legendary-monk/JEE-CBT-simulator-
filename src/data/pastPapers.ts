@@ -12,16 +12,19 @@ import { KCET_2024_TEST } from './papers/kcet2024Math';
 import { KCET_2023_TEST } from './papers/kcet2023Math';
 import { JEE_ADV_2024_TEST } from './papers/jeeAdv2024';
 import { JEE_ADV_2023_TEST } from './papers/jeeAdv2023';
+import { UGEE_2024_TEST } from './papers/ugee2024';
+import { UGEE_2025_TEST } from './papers/ugee2025';
 import { serializeTestToTex } from './papers/paperBuilder';
 
 export { serializeTestToTex };
 
 /**
- * Eight full-length official-pattern real past papers — two per exam (896 total questions):
+ * Ten full-length official-pattern real past papers — two per exam (1,076 total questions):
  * - JEE Main (2 × 75 Qs = 150 Qs): 2024 27 Jan S1, 2023 6 Apr S1
  * - BITSAT (2 × 142 Qs = 284 Qs, 130 + 12 Bonus each): 2024 Session 1, 2023 Session 1
  * - KCET (2 × 180 Qs = 360 Qs, 60 Phy + 60 Chem + 60 Math each): 2024 Official, 2023 Official
  * - JEE Advanced (2 × 51 Qs = 102 Qs, Paper 1 pattern): 2024 Paper 1, 2023 Paper 1
+ * - IIITH UGEE (2 × 90 Qs = 180 Qs, 40 SUPR + 50 REAP each): 2025 Full Paper, 2024 Full Paper
  */
 export const FULL_PAST_PAPERS: Test[] = [
   JEE_MAIN_2024_TEST,
@@ -32,6 +35,8 @@ export const FULL_PAST_PAPERS: Test[] = [
   KCET_2023_TEST,
   JEE_ADV_2024_TEST,
   JEE_ADV_2023_TEST,
+  UGEE_2025_TEST,
+  UGEE_2024_TEST,
 ];
 
 /**

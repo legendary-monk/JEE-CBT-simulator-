@@ -13,9 +13,16 @@ import {
   saveAttempt,
   deleteTest,
   deleteAttempt,
+  clearAllDatabaseState,
   exportDatabaseState,
   importDatabaseState,
 } from './db';
+import {
+  consumeJustResetNotice,
+  executeFullWorkspaceReset,
+  shouldSkipDemoAttemptSeeding,
+} from './utils/workspaceReset';
+import { buildCrossAttemptTrajectory } from './utils/trajectoryEngine';
 import { EXAM_PRESETS } from './data/jeeAtlasData';
 import { useSystemAppearance } from './hooks/useSystemAppearance';
 
@@ -30,6 +37,9 @@ const loadUploadManager = () => import('./components/UploadManager');
 const UploadManager = lazy(() => loadUploadManager().then((m) => ({ default: m.UploadManager })));
 const CbtExamEngine = lazy(() =>
   import('./components/CbtExamEngine').then((m) => ({ default: m.CbtExamEngine }))
+);
+const UgeeTcsIonEngine = lazy(() =>
+  import('./components/UgeeTcsIonEngine').then((m) => ({ default: m.UgeeTcsIonEngine }))
 );
 const AttemptReview = lazy(() =>
   import('./components/AttemptReview').then((m) => ({ default: m.AttemptReview }))
@@ -91,6 +101,10 @@ import {
   CornerUpRight,
   Gauge,
   GitCommitHorizontal,
+  RotateCcw,
+  AlertTriangle,
+  Check,
+  Repeat2,
 } from 'lucide-react';
 
 function useMediaMatch(query: string): boolean {
@@ -155,6 +169,9 @@ export default function App() {
   // Iframe-safe custom confirmation dialogs
   const [attemptToDelete, setAttemptToDelete] = useState<string | null>(null);
   const [testToDelete, setTestToDelete] = useState<string | null>(null);
+  const [fullResetDialogOpen, setFullResetDialogOpen] = useState(false);
+  const [isResettingWorkspace, setIsResettingWorkspace] = useState(false);
+  const [backupExportedInResetDialog, setBackupExportedInResetDialog] = useState(false);
 
   const backupInputRef = useRef<HTMLInputElement>(null);
   const taskbarRef = useRef<HTMLDivElement>(null);
@@ -200,20 +217,26 @@ export default function App() {
     let mounted = true;
     let idleHandle: number | null = null;
 
-    async function seedPastPapersInBackground() {
-      if (localStorage.getItem('seeded_full_past_papers_v5') === 'true') return;
+    const skipDemoAttempt = shouldSkipDemoAttemptSeeding(localStorage);
+
+    async function seedPastPapersInBackground(skipStateRefresh = false) {
+      if (localStorage.getItem('seeded_full_past_papers_v6') === 'true') {
+        return false;
+      }
       try {
         const { buildRealPastPaperTests } = await import('./data/pastPapers');
         const pastPaperTests = buildRealPastPaperTests().filter((pt) => pt.questions.length > 0);
         if (pastPaperTests.length > 0) {
           await saveTestsBatch(pastPaperTests);
         }
-        localStorage.setItem('seeded_full_past_papers_v5', 'true');
-        if (!mounted) return;
+        localStorage.setItem('seeded_full_past_papers_v6', 'true');
+        if (!mounted || skipStateRefresh) return true;
         const refreshedTests = await getAllTests();
         if (mounted) setTests(refreshedTests);
+        return true;
       } catch (err) {
         console.error('Background past paper seeding error', err);
+        return false;
       }
     }
 
@@ -242,7 +265,7 @@ export default function App() {
             await saveTest(demoTest);
 
             const hasSubmitted = loadedAttempts.some((a) => a.isSubmitted);
-            if (!hasSubmitted) {
+            if (!hasSubmitted && !skipDemoAttempt) {
               const seededAttempt = createSeedDemoAttempt(demoTest);
               await saveAttempt(seededAttempt);
             }
@@ -250,6 +273,12 @@ export default function App() {
             localStorage.setItem('seeded_jee_atlas_v3', 'true');
             mutated = true;
           }
+        }
+
+        // After an explicit Full Reset, restore all built-in past papers immediately before first paint
+        if (skipDemoAttempt && localStorage.getItem('seeded_full_past_papers_v6') !== 'true') {
+          const seededBuiltIns = await seedPastPapersInBackground(true);
+          if (seededBuiltIns) mutated = true;
         }
 
         if (mutated) {
@@ -283,6 +312,12 @@ export default function App() {
       } finally {
         if (mounted) {
           setIsLoading(false);
+          if (consumeJustResetNotice(sessionStorage)) {
+            showNotification(
+              'success',
+              'Workspace reset complete. All user history cleared and built-in papers restored.'
+            );
+          }
           const scheduleIdle =
             typeof window !== 'undefined' && 'requestIdleCallback' in window
               ? (cb: () => void) =>
@@ -343,6 +378,37 @@ export default function App() {
     []
   );
 
+  const handleReattemptTest = useCallback(
+    (testId: string) => {
+      const matchedTest = tests.find((t) => t.id === testId);
+      if (!matchedTest) {
+        showNotification('error', 'This test paper is no longer available in your library.');
+        return;
+      }
+      const latestForTest = attempts.find((a) => a.testId === testId && a.isSubmitted);
+      const presetKey: ExamPreset =
+        matchedTest.examConfig?.examType || latestForTest?.examConfig?.examType || 'jee-main';
+      const fallback = EXAM_PRESETS[presetKey] || EXAM_PRESETS['jee-main'];
+
+      setActiveReviewAttempt(null);
+      setExamTest(matchedTest);
+      setExamScheme(
+        latestForTest?.markingScheme || matchedTest.defaultMarkingScheme || fallback.markingScheme
+      );
+      setExamConfig(
+        latestForTest?.examConfig || matchedTest.examConfig || fallback.config
+      );
+      setExamCandidateName(latestForTest?.candidateName || 'Aarav Sharma');
+      setActiveAttempt(null);
+    },
+    [tests, attempts, showNotification]
+  );
+
+  const paperStatsByTestId = useMemo(
+    () => buildCrossAttemptTrajectory(attempts, tests).paperStatsByTestId,
+    [attempts, tests]
+  );
+
   const handleExamSubmitted = async (finishedAttempt: Attempt) => {
     await refreshState();
     setLatestSubmittedAttemptId(finishedAttempt.id);
@@ -379,7 +445,7 @@ export default function App() {
     setPromptModalOpen(true);
   }, []);
 
-  const handleExportBackup = useCallback(async () => {
+  const handleExportBackup = useCallback(async (): Promise<boolean> => {
     try {
       const dataStr = await exportDatabaseState();
       const blob = new Blob([dataStr], { type: 'application/json' });
@@ -392,10 +458,41 @@ export default function App() {
       document.body.removeChild(link);
       URL.revokeObjectURL(url);
       showNotification('success', 'Local IndexedDB backup exported.');
+      return true;
     } catch {
       showNotification('error', 'Failed to export backup.');
+      return false;
     }
   }, [showNotification]);
+
+  const handleOpenFullResetDialog = useCallback(() => {
+    setBackupExportedInResetDialog(false);
+    setFullResetDialogOpen(true);
+  }, []);
+
+  const handleFullWorkspaceReset = useCallback(async () => {
+    if (isResettingWorkspace) return;
+    setIsResettingWorkspace(true);
+    try {
+      await executeFullWorkspaceReset({
+        clearDatabase: clearAllDatabaseState,
+        localStorage: window.localStorage,
+        sessionStorage: window.sessionStorage,
+        clearCaches: async () => {
+          if (typeof window !== 'undefined' && 'caches' in window) {
+            const keys = await window.caches.keys();
+            await Promise.all(keys.map((key) => window.caches.delete(key)));
+          }
+        },
+        relaunch: () => {
+          window.location.reload();
+        },
+      });
+    } catch {
+      setIsResettingWorkspace(false);
+      showNotification('error', 'Failed to reset workspace data.');
+    }
+  }, [isResettingWorkspace, showNotification]);
 
   const handleImportBackup = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
@@ -431,6 +528,15 @@ export default function App() {
         keywords: ['overview', 'score', 'percentile', 'shift', 'air'],
         icon: <LayoutGrid />,
         onSelect: () => jumpToAnalyticsSection('overview'),
+      },
+      {
+        id: 'nav-trajectory',
+        title: 'Progress & Cross-Attempt Trajectory',
+        subtitle: 'Compare repeated attempts of the same paper and score trends over time',
+        group: 'Analytics',
+        keywords: ['trajectory', 'progress', 'reattempt', 'history', 'trend', 'compare'],
+        icon: <Repeat2 />,
+        onSelect: () => jumpToAnalyticsSection('trajectory'),
       },
       {
         id: 'nav-performance',
@@ -574,8 +680,29 @@ export default function App() {
     );
   }
 
-  // Fullscreen distraction-free CBT Exam Engine
+  // Fullscreen distraction-free CBT Exam Engine (dedicated TCS iON runner for IIITH UGEE)
   if (examTest && examScheme && examConfig && examCandidateName && !activeReviewAttempt) {
+    if (examConfig.examType === 'ugee') {
+      return (
+        <Suspense fallback={<WorkspaceFallback label="Initializing IIITH UGEE TCS iON Terminal…" />}>
+          <UgeeTcsIonEngine
+            test={examTest}
+            markingScheme={examScheme}
+            examConfig={examConfig}
+            candidateName={examCandidateName}
+            onExamSubmitted={handleExamSubmitted}
+            onExit={() => {
+              setExamTest(null);
+              setExamScheme(null);
+              setExamConfig(null);
+              setActiveAttempt(null);
+              refreshState();
+            }}
+          />
+        </Suspense>
+      );
+    }
+
     return (
       <div className="relative min-h-screen p-2 md:p-4 flex flex-col items-center justify-center">
         <div className="glass-ambient-layer" data-glass-skip="" aria-hidden="true" />
@@ -802,6 +929,11 @@ export default function App() {
                           <UploadIcon />
                           Import Backup JSON
                         </GlassMenuItem>
+                        <GlassMenuSeparator />
+                        <GlassMenuItem destructive onSelect={handleOpenFullResetDialog}>
+                          <RotateCcw />
+                          Full Reset
+                        </GlassMenuItem>
                       </GlassMenuContent>
                     </GlassMenu>
                   </GlassButtonGroup>
@@ -859,6 +991,11 @@ export default function App() {
                       <GlassMenuItem onSelect={() => backupInputRef.current?.click()}>
                         <UploadIcon />
                         Import Backup JSON
+                      </GlassMenuItem>
+                      <GlassMenuSeparator />
+                      <GlassMenuItem destructive onSelect={handleOpenFullResetDialog}>
+                        <RotateCcw />
+                        Full Reset
                       </GlassMenuItem>
                     </GlassMenuContent>
                   </GlassMenu>
@@ -940,6 +1077,7 @@ export default function App() {
                 <UploadManager
                   onTestLoaded={handleTestLoaded}
                   existingTests={tests}
+                  paperStatsByTestId={paperStatsByTestId}
                   onSelectExistingTest={handleSelectExistingTest}
                   onDeleteTest={(id) => setTestToDelete(id)}
                   onOpenPromptGenerator={handleOpenPromptGenerator}
@@ -957,6 +1095,7 @@ export default function App() {
                 onReviewAttempt={(att) => setActiveReviewAttempt(att)}
                 onDeleteAttempt={(id) => setAttemptToDelete(id)}
                 onLaunchPractice={() => setActiveTab('arena')}
+                onReattemptTest={handleReattemptTest}
                 onAttemptUpdated={handleAttemptUpdated}
                 onReportDownloaded={(filename) =>
                   showNotification('success', `Downloaded analysis report: ${filename}`)
@@ -1107,6 +1246,80 @@ export default function App() {
               }}
             >
               Delete Paper
+            </GlassDialogClose>
+          </GlassDialogFooter>
+        </GlassDialogContent>
+      </GlassDialog>
+
+      {/* Alert Dialog: Full Workspace Reset */}
+      <GlassDialog
+        alert
+        open={fullResetDialogOpen}
+        onOpenChange={(open) => {
+          if (!open && !isResettingWorkspace) {
+            setFullResetDialogOpen(false);
+          }
+        }}
+      >
+        <GlassDialogContent data-testid="full-reset-dialog">
+          <GlassDialogIcon className="text-[var(--red)]">
+            <AlertTriangle />
+          </GlassDialogIcon>
+          <GlassDialogTitle>Full Reset Workspace?</GlassDialogTitle>
+          <GlassDialogDescription>
+            This will permanently clear all your attempt history, custom uploaded papers,
+            active-time telemetry, scheduled mocks, and preferences, then relaunch the site cleanly
+            with the built-in papers. This cannot be undone.
+          </GlassDialogDescription>
+
+          <div className="mt-4 apple-inset-card p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-[12.5px] font-semibold text-[var(--label)]">
+                Export a backup first
+              </div>
+              <p className="text-[12px] text-[var(--label-2)] leading-snug mt-0.5">
+                Save a JSON backup of your history and papers before clearing everything.
+              </p>
+            </div>
+            <GlassButton
+              type="button"
+              size="sm"
+              material="tinted"
+              data-testid="reset-dialog-export-backup-btn"
+              className="bg-[var(--glass-btn-surface)] text-[var(--label)] shrink-0"
+              icon={
+                backupExportedInResetDialog ? (
+                  <Check className="text-[var(--green)]" />
+                ) : (
+                  <Download />
+                )
+              }
+              iconPosition="start"
+              disabled={isResettingWorkspace}
+              onClick={async () => {
+                const ok = await handleExportBackup();
+                if (ok) setBackupExportedInResetDialog(true);
+              }}
+            >
+              {backupExportedInResetDialog ? 'Backup Exported' : 'Export Backup'}
+            </GlassButton>
+          </div>
+
+          <GlassDialogFooter>
+            <GlassDialogClose variant="quiet" disabled={isResettingWorkspace}>
+              Cancel
+            </GlassDialogClose>
+            <GlassDialogClose
+              variant="destructive"
+              data-testid="confirm-full-reset-btn"
+              disabled={isResettingWorkspace}
+              className="disabled:opacity-60 disabled:cursor-not-allowed"
+              onClick={(e) => {
+                e.preventDefault();
+                void handleFullWorkspaceReset();
+              }}
+            >
+              {isResettingWorkspace ? 'Resetting…' : 'Reset & Relaunch'}
             </GlassDialogClose>
           </GlassDialogFooter>
         </GlassDialogContent>

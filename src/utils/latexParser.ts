@@ -310,6 +310,8 @@ const QUESTION_TAGS = new Set([
   'solution',
   'difficulty',
   'bonus',
+  'passage',
+  'passagetitle',
 ]);
 
 function normalizeExamPreset(raw: string): ExamPreset {
@@ -318,6 +320,7 @@ function normalizeExamPreset(raw: string): ExamPreset {
   if (v === 'bitsat' || v === 'bits') return 'bitsat';
   if (v === 'kcet' || v === 'cet') return 'kcet';
   if (v === 'jee-advanced' || v === 'jee-adv' || v === 'jeeadv' || v === 'advanced') return 'jee-advanced';
+  if (v === 'ugee' || v === 'iiith-ugee' || v === 'iiith') return 'ugee';
   return 'custom';
 }
 
@@ -924,6 +927,9 @@ function parseSingleQuestion(
     }
   }
 
+  const passage = getFirst('passage') || undefined;
+  const passageTitle = getFirst('passagetitle') || undefined;
+
   return {
     id,
     subject,
@@ -933,6 +939,8 @@ function parseSingleQuestion(
     answerType,
     marks,
     negativeMarks,
+    passageTitle,
+    passage,
     body,
     options: parsedOptions,
     correctOptionId,

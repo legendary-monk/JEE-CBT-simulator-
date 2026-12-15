@@ -247,6 +247,9 @@ export function getIdealTimeByDifficulty(
   if (examType === 'jee-advanced') {
     return { easy: 110, medium: 190, hard: 280 };
   }
+  if (examType === 'ugee') {
+    return { easy: 75, medium: 120, hard: 180 };
+  }
   const avgSec = Math.max(30, Math.round((durationMinutes * 60) / Math.max(1, totalQuestions)));
   return {
     easy: Math.max(20, Math.round(avgSec * 0.55)),
@@ -707,7 +710,9 @@ export function deriveAttemptAnalytics(attempt: Attempt, test: Test): DerivedAtt
           ? 'KCET 2027'
           : examType === 'jee-advanced'
             ? 'JEE Advanced'
-            : 'Custom Exam');
+            : examType === 'ugee'
+              ? 'IIITH UGEE'
+              : 'Custom Exam');
   const durationMinutes = attempt.examConfig?.durationMinutes || test.examConfig?.durationMinutes || 180;
 
   const telemetry = deriveTelemetryStatsFromEvents(attempt.telemetryEvents, attempt.endTime);
@@ -1008,6 +1013,8 @@ export function deriveAttemptAnalytics(attempt: Attempt, test: Test): DerivedAtt
   });
 
   // Strict reconciliation invariant: totalScore === positiveScore - marksLost
+  positiveScore = Number(positiveScore.toFixed(2));
+  marksLost = Number(marksLost.toFixed(2));
   const totalScore = Number((positiveScore - marksLost).toFixed(2));
   const scorePercentage = maxScore > 0 ? Number(((totalScore / maxScore) * 100).toFixed(2)) : 0;
   const accuracy = evaluatedAttempted > 0 ? Number(((correct / evaluatedAttempted) * 100).toFixed(2)) : 0;
@@ -1027,7 +1034,9 @@ export function deriveAttemptAnalytics(attempt: Attempt, test: Test): DerivedAtt
 
   // Subjects list
   const subjects: SubjectAnalytics[] = Object.entries(subjectMap).map(([subject, s]) => {
-    const subScore = Number((s.positiveScore - s.marksLost).toFixed(2));
+    const cleanPos = Number(s.positiveScore.toFixed(2));
+    const cleanLost = Number(s.marksLost.toFixed(2));
+    const subScore = Number((cleanPos - cleanLost).toFixed(2));
     const subAcc = s.evaluated > 0 ? Number(((s.correct / s.evaluated) * 100).toFixed(2)) : 0;
     return {
       subject,
@@ -1036,8 +1045,8 @@ export function deriveAttemptAnalytics(attempt: Attempt, test: Test): DerivedAtt
       correct: s.correct,
       incorrect: s.incorrect,
       unattempted: s.unattempted,
-      positiveScore: s.positiveScore,
-      marksLost: s.marksLost,
+      positiveScore: cleanPos,
+      marksLost: cleanLost,
       score: subScore,
       maxScore: s.maxScore,
       accuracy: subAcc,

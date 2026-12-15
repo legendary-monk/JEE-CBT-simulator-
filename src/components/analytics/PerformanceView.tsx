@@ -4,15 +4,18 @@
  */
 
 import React, { useMemo, useState } from 'react';
-import { Filter, Tag, CheckCircle2, XCircle, MinusCircle, AlertTriangle } from 'lucide-react';
+import { Filter, Tag, CheckCircle2, XCircle, MinusCircle, AlertTriangle, Eye } from 'lucide-react';
 import { DerivedAttemptAnalytics, QuestionAnalyticsRow } from '../../utils/analyticsEngine';
-import { ErrorTag } from '../../types';
+import { Attempt, ErrorTag, Question } from '../../types';
 import { ERROR_TAG_OPTIONS } from '../AttemptReview';
 import { QUIZRR_CBT_BENCHMARKS } from '../../data/jeeAtlasData';
 import { GlassSelect } from '@/components/liquid-glass/glass-select';
+import { QuestionInspectorDialog } from './QuestionInspectorDialog';
 
 interface PerformanceViewProps {
   analytics: DerivedAttemptAnalytics;
+  attempt: Attempt;
+  questions: Question[];
   mode: 'personal' | 'comparative';
   onUpdateErrorTag: (questionId: string, tag: ErrorTag | null) => void;
 }
@@ -26,12 +29,23 @@ function formatSec(sec: number): string {
 
 export const PerformanceView: React.FC<PerformanceViewProps> = ({
   analytics,
+  attempt,
+  questions,
   mode,
   onUpdateErrorTag,
 }) => {
   const [subjectFilter, setSubjectFilter] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<'all' | 'incorrect' | 'correct' | 'unattempted'>('all');
   const [difficultyFilter, setDifficultyFilter] = useState<'all' | 'easy' | 'medium' | 'hard'>('all');
+  const [inspectedQuestionId, setInspectedQuestionId] = useState<string | null>(null);
+
+  const questionsById = useMemo(() => {
+    const map = new Map<string, Question>();
+    for (const q of questions) {
+      map.set(q.id, q);
+    }
+    return map;
+  }, [questions]);
 
   const subjects = useMemo(() => ['ALL', ...analytics.subjects.map((s) => s.subject)], [analytics.subjects]);
 
@@ -43,6 +57,20 @@ export const PerformanceView: React.FC<PerformanceViewProps> = ({
       return true;
     });
   }, [analytics.questions, subjectFilter, statusFilter, difficultyFilter]);
+
+  const inspectedIndex = useMemo(() => {
+    if (!inspectedQuestionId) return -1;
+    return filteredQuestions.findIndex((row) => row.questionId === inspectedQuestionId);
+  }, [filteredQuestions, inspectedQuestionId]);
+
+  const inspectedRow =
+    inspectedIndex >= 0
+      ? filteredQuestions[inspectedIndex]
+      : inspectedQuestionId
+        ? analytics.questions.find((row) => row.questionId === inspectedQuestionId) || null
+        : null;
+  const inspectedQuestion = inspectedRow ? questionsById.get(inspectedRow.questionId) || null : null;
+  const inspectedResponse = inspectedRow ? attempt.responses[inspectedRow.questionId] : undefined;
 
   const totalIncorrect = analytics.incorrect;
 
@@ -169,7 +197,7 @@ export const PerformanceView: React.FC<PerformanceViewProps> = ({
               Question-by-Question Diagnostic Log ({filteredQuestions.length})
             </h3>
             <p className="text-[13px] text-[var(--label-2)] mt-0.5">
-              Active time excludes pauses and hidden tabs · Assign root-cause tags directly in each row
+              Active time excludes pauses and hidden tabs · Click View to inspect any full question and answer key
             </p>
           </div>
 
@@ -233,7 +261,8 @@ export const PerformanceView: React.FC<PerformanceViewProps> = ({
                 <th className="py-2.5 px-3 font-semibold text-right">Marks</th>
                 <th className="py-2.5 px-3 font-semibold text-right">Active / Ideal</th>
                 <th className="py-2.5 px-3 font-semibold text-right">Visits / Flips</th>
-                <th className="py-2.5 px-4 font-semibold">Root-Cause Tag</th>
+                <th className="py-2.5 px-3 font-semibold">Root-Cause Tag</th>
+                <th className="py-2.5 px-4 font-semibold text-right">Question</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--separator)]/60">
@@ -301,7 +330,7 @@ export const PerformanceView: React.FC<PerformanceViewProps> = ({
                     <td className="py-3 px-3 text-right text-[var(--label-2)] whitespace-nowrap">
                       {row.visitCount}v · {row.answerChangeCount}f
                     </td>
-                    <td className="py-3 px-4">
+                    <td className="py-3 px-3">
                       {row.status === 'incorrect' ? (
                         <select
                           aria-label={`Root cause tag for question ${row.questionNumber}`}
@@ -330,6 +359,18 @@ export const PerformanceView: React.FC<PerformanceViewProps> = ({
                         <span className="text-[var(--label-3)]">—</span>
                       )}
                     </td>
+                    <td className="py-3 px-4 text-right whitespace-nowrap">
+                      <button
+                        type="button"
+                        data-testid={`inspect-question-${row.questionId}`}
+                        aria-label={`View question ${row.questionNumber}`}
+                        onClick={() => setInspectedQuestionId(row.questionId)}
+                        className="opt-glass-btn h-8 px-3 rounded-full bg-[var(--glass-btn-surface)] text-[var(--label)] hover:text-[var(--accent-text)] inline-flex items-center gap-1.5 text-[12px] font-semibold cursor-pointer"
+                      >
+                        <Eye className="w-3.5 h-3.5 shrink-0" />
+                        <span>View</span>
+                      </button>
+                    </td>
                   </tr>
                 );
               })}
@@ -337,6 +378,29 @@ export const PerformanceView: React.FC<PerformanceViewProps> = ({
           </table>
         </div>
       </div>
+
+      {/* Full Question & Option Inspector Modal */}
+      <QuestionInspectorDialog
+        open={Boolean(inspectedQuestionId && inspectedRow && inspectedQuestion)}
+        onOpenChange={(open) => {
+          if (!open) setInspectedQuestionId(null);
+        }}
+        row={inspectedRow}
+        question={inspectedQuestion}
+        response={inspectedResponse}
+        currentIndex={inspectedIndex >= 0 ? inspectedIndex : 0}
+        totalCount={filteredQuestions.length}
+        onPrevious={() => {
+          if (inspectedIndex > 0) {
+            setInspectedQuestionId(filteredQuestions[inspectedIndex - 1].questionId);
+          }
+        }}
+        onNext={() => {
+          if (inspectedIndex >= 0 && inspectedIndex < filteredQuestions.length - 1) {
+            setInspectedQuestionId(filteredQuestions[inspectedIndex + 1].questionId);
+          }
+        }}
+      />
     </div>
   );
 };

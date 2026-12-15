@@ -52,18 +52,21 @@ import {
   Layers,
   User,
   FileText,
+  RotateCcw,
 } from 'lucide-react';
+import type { PaperAttemptSummary } from '../utils/trajectoryEngine';
 
 interface UploadManagerProps {
   onTestLoaded: (test: Test, markingScheme: MarkingScheme, examConfig: ExamConfig, candidateName: string) => void;
   existingTests: Test[];
+  paperStatsByTestId?: Record<string, PaperAttemptSummary>;
   onSelectExistingTest: (test: Test, markingScheme: MarkingScheme, examConfig: ExamConfig, candidateName: string) => void;
   onDeleteTest: (testId: string) => void;
   onOpenPromptGenerator: (preset: ExamPreset) => void;
   onNotify?: (type: 'success' | 'error', message: string) => void;
 }
 
-const PRESET_ORDER: ExamPreset[] = ['jee-main', 'bitsat', 'kcet', 'jee-advanced', 'custom'];
+const PRESET_ORDER: ExamPreset[] = ['jee-main', 'bitsat', 'kcet', 'jee-advanced', 'ugee', 'custom'];
 
 function getDefaultScheduleIso(): string {
   const d = new Date(Date.now() + 24 * 60 * 60 * 1000);
@@ -87,6 +90,7 @@ function formatScheduledDisplay(iso: string | null): string | null {
 export const UploadManager: React.FC<UploadManagerProps> = ({
   onTestLoaded,
   existingTests,
+  paperStatsByTestId = {},
   onSelectExistingTest,
   onDeleteTest,
   onOpenPromptGenerator,
@@ -309,6 +313,7 @@ export const UploadManager: React.FC<UploadManagerProps> = ({
       { value: 'bitsat', label: 'BITSAT', icon: <Zap />, items: buildItems('bitsat') },
       { value: 'kcet', label: 'KCET', icon: <Layers />, items: buildItems('kcet') },
       { value: 'jee-advanced', label: 'JEE Adv', icon: <Award />, items: buildItems('jee-advanced') },
+      { value: 'ugee', label: 'UGEE', icon: <BookOpen />, items: buildItems('ugee') },
     ];
   }, [existingTests]);
 
@@ -334,7 +339,7 @@ export const UploadManager: React.FC<UploadManagerProps> = ({
             Test Arena &amp; Paper Compiler
           </h1>
           <p className="text-sm text-[var(--label-2)] max-w-2xl leading-relaxed">
-            Configure exam rules for JEE Main, BITSAT, KCET, or custom papers. Validate LaTeX papers strictly before launch, or generate a ready-to-paste PDF-to-LaTeX prompt.
+            Configure exam rules for JEE Main, BITSAT, KCET, JEE Advanced, IIITH UGEE, or custom papers. Validate LaTeX papers strictly before launch, or generate a ready-to-paste PDF-to-LaTeX prompt.
           </p>
           {formattedSchedule && (
             <div className="inline-flex items-center gap-2 text-xs text-[var(--teal)] font-mono pt-1">
@@ -637,6 +642,7 @@ export const UploadManager: React.FC<UploadManagerProps> = ({
                 bitsat: 'text-[var(--teal)]',
                 kcet: 'text-[var(--orange)]',
                 'jee-advanced': 'text-[var(--purple)]',
+                ugee: 'text-[var(--green)]',
                 custom: 'text-[var(--label-2)]',
               };
 
@@ -662,6 +668,11 @@ export const UploadManager: React.FC<UploadManagerProps> = ({
                   label: 'JEE Adv',
                   count: existingTests.filter((t) => t.examConfig?.examType === 'jee-advanced').length,
                 },
+                {
+                  id: 'ugee',
+                  label: 'UGEE',
+                  count: existingTests.filter((t) => t.examConfig?.examType === 'ugee').length,
+                },
               ];
 
               const filteredTests = existingTests.filter((t) => {
@@ -675,7 +686,7 @@ export const UploadManager: React.FC<UploadManagerProps> = ({
                   <div className="w-full min-w-0" data-testid="arena-glass-search">
                     <GlassSearch
                       label="Search past papers by exam, subject, or topic"
-                      placeholder="Search JEE Main, BITSAT, KCET, JEE Adv papers or topics…"
+                      placeholder="Search JEE Main, BITSAT, KCET, JEE Adv, UGEE papers or topics…"
                       material="tinted"
                       layers={searchLayers}
                       className="w-full max-w-full bg-[var(--glass-btn-surface)] text-[var(--label)]"
@@ -726,6 +737,7 @@ export const UploadManager: React.FC<UploadManagerProps> = ({
                         const accentClass = examAccent[eType] || examAccent.custom;
                         const scheme = t.defaultMarkingScheme || EXAM_PRESETS[eType].markingScheme;
                         const bonusCount = t.questions.filter((q) => q.isBonus).length;
+                        const attemptStats = paperStatsByTestId[t.id];
 
                         return (
                           <div
@@ -734,15 +746,25 @@ export const UploadManager: React.FC<UploadManagerProps> = ({
                             className="apple-inset-card px-4 py-3.5 hover:border-[var(--separator-strong)] transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3.5"
                           >
                             <div className="space-y-1 min-w-0">
-                              <div className="flex items-center gap-2 text-xs font-mono">
+                              <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
                                 <span className={`font-semibold ${accentClass}`}>
                                   {t.examConfig?.examLabel || EXAM_PRESETS[eType].label}
                                 </span>
                                 <span className="text-[var(--label-3)]" aria-hidden="true">·</span>
                                 <span className="text-[var(--label-2)] tabular-nums">
-                                  +{scheme.mcqPositive} / {scheme.mcqNegative === 0 ? '0' : scheme.mcqNegative}
-                                  {bonusCount > 0 ? ` · +${bonusCount} Bonus` : ''}
+                                  {eType === 'ugee'
+                                    ? 'SUPR +1/−0.25 · REAP +2/−0.5'
+                                    : `+${scheme.mcqPositive} / ${scheme.mcqNegative === 0 ? '0' : scheme.mcqNegative}${bonusCount > 0 ? ` · +${bonusCount} Bonus` : ''}`}
                                 </span>
+                                {attemptStats && attemptStats.attemptCount > 0 && (
+                                  <span
+                                    data-testid={`paper-attempt-badge-${t.id}`}
+                                    className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--accent-tint)] text-[var(--accent-text)] border border-[var(--accent-border)] tabular-nums"
+                                  >
+                                    Attempted {attemptStats.attemptCount}&times; · Best{' '}
+                                    {attemptStats.bestScore}/{attemptStats.maxScore}
+                                  </span>
+                                )}
                               </div>
                               <p className="text-sm font-semibold text-[var(--label)] truncate">{t.name}</p>
                               <div className="text-xs text-[var(--label-2)] flex flex-wrap items-center gap-2 font-mono tabular-nums">
@@ -785,8 +807,17 @@ export const UploadManager: React.FC<UploadManagerProps> = ({
                                   onClick={() => handleLaunchSavedTest(t)}
                                   className="text-[var(--accent-text)] font-semibold"
                                 >
-                                  <Play className="w-3.5 h-3.5 fill-current" />
-                                  <span>Launch CBT</span>
+                                  {attemptStats && attemptStats.attemptCount > 0 ? (
+                                    <>
+                                      <RotateCcw className="w-3.5 h-3.5" />
+                                      <span>Reattempt CBT</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Play className="w-3.5 h-3.5 fill-current" />
+                                      <span>Launch CBT</span>
+                                    </>
+                                  )}
                                 </GlassButtonGroupItem>
                                 <GlassButtonGroupSeparator />
                                 <GlassButtonGroupItem

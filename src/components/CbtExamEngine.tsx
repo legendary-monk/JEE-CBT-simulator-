@@ -1566,7 +1566,7 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
                   pendingLabel="Grading…"
                   successLabel="Submitted"
                   onConfirm={async () => {
-                    await new Promise((resolve) => window.setTimeout(resolve, 350));
+                    await new Promise((resolve) => window.setTimeout(resolve, 160));
                     setIsSubmitModalOpen(false);
                     executeSubmission();
                   }}

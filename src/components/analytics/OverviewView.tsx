@@ -20,12 +20,9 @@ import {
 } from '@/components/liquid-glass/glass-popover';
 import {
   GlassAccordion,
-  GlassAccordionClose,
   GlassAccordionContent,
   GlassAccordionItem,
   GlassAccordionList,
-  GlassAccordionNext,
-  GlassAccordionPrevious,
   GlassAccordionTrigger,
 } from '@/components/liquid-glass/glass-accordion';
 
@@ -38,6 +35,12 @@ interface OverviewViewProps {
 
 function getSubjectColor(subject: string): { text: string; short: string } {
   const s = subject.toLowerCase();
+  if (s.includes('linguist')) return { text: 'text-[var(--teal)]', short: 'Linguistics' };
+  if (s.includes('science comp')) return { text: 'text-[var(--accent-text)]', short: 'Sci. Comp.' };
+  if (s.includes('data interp')) return { text: 'text-[var(--green)]', short: 'Data Interp.' };
+  if (s.includes('reap') && s.includes('logic')) return { text: 'text-[var(--purple)]', short: 'REAP Logic' };
+  if (s.includes('critical')) return { text: 'text-[var(--orange)]', short: 'Critical' };
+  if (s.includes('quant')) return { text: 'text-[var(--indigo)]', short: 'Quant Apt.' };
   if (s.includes('math')) return { text: 'text-[var(--accent-text)]', short: 'Math' };
   if (s.includes('phys')) return { text: 'text-[var(--green)]', short: 'Physics' };
   if (s.includes('chem')) return { text: 'text-[var(--orange)]', short: 'Chemistry' };
@@ -590,55 +593,47 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           </p>
         </div>
         <GlassAccordion variant="pills" className="w-full">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <GlassAccordionList className="flex-1 min-w-[260px]">
-              <GlassAccordionItem value="easy-sweep">
-                <GlassAccordionTrigger>Easy Question Kill Rate</GlassAccordionTrigger>
-                <GlassAccordionContent>
-                  <p className="text-[14px] leading-relaxed text-[var(--label)]">
-                    Your Easy-question kill rate is{' '}
-                    <strong className="text-[var(--teal)]">{(easyBucket?.killRate ?? 0).toFixed(1)}%</strong>{' '}
-                    with <strong>{skippedEasyCount}</strong> unattempted easy question
-                    {skippedEasyCount === 1 ? '' : 's'} left untouched. Sweeping Round 1 easy questions first
-                    is the fastest zero-risk score boost.
-                  </p>
-                </GlassAccordionContent>
-              </GlassAccordionItem>
+          <GlassAccordionList className="w-full">
+            <GlassAccordionItem value="easy-sweep">
+              <GlassAccordionTrigger>Easy Question Kill Rate</GlassAccordionTrigger>
+              <GlassAccordionContent>
+                <p className="text-[14px] leading-relaxed text-[var(--label)]">
+                  Your Easy-question kill rate is{' '}
+                  <strong className="text-[var(--teal)]">{(easyBucket?.killRate ?? 0).toFixed(1)}%</strong>{' '}
+                  with <strong>{skippedEasyCount}</strong> unattempted easy question
+                  {skippedEasyCount === 1 ? '' : 's'} left untouched. Sweeping Round 1 easy questions first
+                  is the fastest zero-risk score boost.
+                </p>
+              </GlassAccordionContent>
+            </GlassAccordionItem>
 
-              <GlassAccordionItem value="negative-drag">
-                <GlassAccordionTrigger>Negative Marking Drag</GlassAccordionTrigger>
-                <GlassAccordionContent>
-                  <p className="text-[14px] leading-relaxed text-[var(--label)]">
-                    <strong className="text-[var(--red)]">{analytics.incorrect} incorrect responses</strong> cost{' '}
-                    <strong>{analytics.marksLost} negative marks</strong> plus missed positive credit.{' '}
-                    {analytics.quadrants.overtime_incorrect} of those were overtime traps — enforce the
-                    2.5-minute bailout rule to reclaim both accuracy and clock budget.
-                  </p>
-                </GlassAccordionContent>
-              </GlassAccordionItem>
+            <GlassAccordionItem value="negative-drag">
+              <GlassAccordionTrigger>Negative Marking Drag</GlassAccordionTrigger>
+              <GlassAccordionContent>
+                <p className="text-[14px] leading-relaxed text-[var(--label)]">
+                  <strong className="text-[var(--red)]">{analytics.incorrect} incorrect responses</strong> cost{' '}
+                  <strong>{analytics.marksLost} negative marks</strong> plus missed positive credit.{' '}
+                  {analytics.quadrants.overtime_incorrect} of those were overtime traps — enforce the
+                  2.5-minute bailout rule to reclaim both accuracy and clock budget.
+                </p>
+              </GlassAccordionContent>
+            </GlassAccordionItem>
 
-              <GlassAccordionItem value="time-budget">
-                <GlassAccordionTrigger>Active Time Discipline</GlassAccordionTrigger>
-                <GlassAccordionContent>
-                  <p className="text-[14px] leading-relaxed text-[var(--label)]">
-                    You spent <strong>{analytics.timeBudgetPct.correct}%</strong> of active time on correct
-                    answers and{' '}
-                    <strong className={analytics.timeBudgetPct.unattempted > 25 ? 'text-[var(--orange)]' : 'text-[var(--green)]'}>
-                      {analytics.timeBudgetPct.unattempted}%
-                    </strong>{' '}
-                    on skipped questions (benchmark ceiling: ≤25%). Open Time Analysis to isolate revisit
-                    outliers.
-                  </p>
-                </GlassAccordionContent>
-              </GlassAccordionItem>
-            </GlassAccordionList>
-
-            <div className="flex items-center gap-2 shrink-0">
-              <GlassAccordionPrevious />
-              <GlassAccordionNext />
-              <GlassAccordionClose />
-            </div>
-          </div>
+            <GlassAccordionItem value="time-budget">
+              <GlassAccordionTrigger>Active Time Discipline</GlassAccordionTrigger>
+              <GlassAccordionContent>
+                <p className="text-[14px] leading-relaxed text-[var(--label)]">
+                  You spent <strong>{analytics.timeBudgetPct.correct}%</strong> of active time on correct
+                  answers and{' '}
+                  <strong className={analytics.timeBudgetPct.unattempted > 25 ? 'text-[var(--orange)]' : 'text-[var(--green)]'}>
+                    {analytics.timeBudgetPct.unattempted}%
+                  </strong>{' '}
+                  on skipped questions (benchmark ceiling: ≤25%). Open Time Analysis to isolate revisit
+                  outliers.
+                </p>
+              </GlassAccordionContent>
+            </GlassAccordionItem>
+          </GlassAccordionList>
         </GlassAccordion>
       </div>
     </div>

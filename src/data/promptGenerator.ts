@@ -65,6 +65,11 @@ export function buildPdfToLatexPrompt(opts: PromptGeneratorOptions): string {
       ? `\n6. BONUS QUESTIONS: Mark bonus questions with \\section{Bonus} and \\bonus{true} inside their \\begin{quizquestion} block.`
       : '';
 
+  const ugeeInstruction =
+    opts.examPreset === 'ugee'
+      ? `\n6. UGEE SECTIONS & PASSAGES: Use \\section{SUPR} with \\marks{1} and \\negativemarks{-0.25} for Section 1 (40 MCQs), and \\section{REAP} with \\marks{2} and \\negativemarks{-0.5} (or \\negativemarks{0} for numericals) for Section 2 (50 Qs). For REAP comprehension/linguistics/DI sets, attach \\passagetitle{...} and \\passage{...} inside each linked question.`
+      : '';
+
   return `You are a strict, zero-hallucination LaTeX exam compiler converting the attached ${preset.label} test PDF/images into a single clean .tex code block for an automated Computer-Based Test (CBT) engine.
 
 === STRICT ANTI-HALLUCINATION & ACCURACY RULES ===
@@ -82,12 +87,12 @@ export function buildPdfToLatexPrompt(opts: PromptGeneratorOptions): string {
    - Unique sequential IDs: Q1, Q2, Q3, ...
    - \\subject{...} must use consistent subject names (${preset.subjectsHint}).
    - \\topic{Chapter: Sub-topic} (e.g., \`Electrostatics: Gauss Law\`, \`Coordination Compounds: CFT\`).
-   - \\section{Section A} for MCQs and \\section{Section B} for Numericals.
+   - \\section{Section A} for MCQs and \\section{Section B} for Numericals (or \\section{SUPR} / \\section{REAP} for UGEE).
    - \\answertype{mcq} or \\answertype{numerical} (mandatory for every question).
    - For MCQs: provide EXACTLY 4 options in their original A, B, C, D order. Mark the ONE correct choice using \`\\correctoption{...}\` and the other 3 using \`\\option{...}\`. Do NOT list a 5th separate \`\\correctoption{B}\` tag — mark the correct option directly in place!
    - For Numericals: include \`\\correctvalue{numeric_value}\` (plain number or scientific notation like \`1.5e-3\`, NO units inside \\correctvalue) and \`\\tolerance{0.01}\` (or \`0\` for exact integers).
 ${difficultyRule}
-${solutionRule}${bonusInstruction}
+${solutionRule}${bonusInstruction}${ugeeInstruction}
 
 === REQUIRED OUTPUT TEMPLATE ===
 \`\`\`latex

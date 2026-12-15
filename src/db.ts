@@ -92,6 +92,19 @@ export async function deleteAttempt(id: string): Promise<void> {
 }
 
 /**
+ * Permanently clears all saved tests and attempt history from IndexedDB.
+ */
+export async function clearAllDatabaseState(): Promise<void> {
+  const db = await getDB();
+  const tx = db.transaction(['tests', 'attempts'], 'readwrite');
+  await Promise.all([
+    tx.objectStore('tests').clear(),
+    tx.objectStore('attempts').clear(),
+  ]);
+  await tx.done;
+}
+
+/**
  * Exports all DB content to a single JSON object
  */
 export async function exportDatabaseState(): Promise<string> {

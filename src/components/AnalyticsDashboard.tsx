@@ -20,9 +20,15 @@ import {
   MoreHorizontal,
   PanelLeftClose,
   PanelLeftOpen,
+  Repeat2,
+  RotateCcw,
 } from 'lucide-react';
 import { Attempt, ErrorTag, Test } from '../types';
 import { deriveAttemptAnalytics } from '../utils/analyticsEngine';
+import {
+  buildCrossAttemptTrajectory,
+  formatAttemptSelectorLabel,
+} from '../utils/trajectoryEngine';
 import { saveAttempt } from '../db';
 
 // Zero-canvas GPU-composited optical controls
@@ -66,9 +72,13 @@ const SubjectMovementView = lazy(() =>
 const ShiftMatrixModal = lazy(() =>
   import('./analytics/ShiftMatrixModal').then((m) => ({ default: m.ShiftMatrixModal }))
 );
+const TrajectoryView = lazy(() =>
+  import('./analytics/TrajectoryView').then((m) => ({ default: m.TrajectoryView }))
+);
 
 export type SectionKey =
   | 'overview'
+  | 'trajectory'
   | 'performance'
   | 'potential'
   | 'attempts'
@@ -84,6 +94,7 @@ interface AnalyticsDashboardProps {
   onReviewAttempt: (attempt: Attempt) => void;
   onDeleteAttempt: (attemptId: string) => void;
   onLaunchPractice: () => void;
+  onReattemptTest: (testId: string) => void;
   onAttemptUpdated: (updated: Attempt) => void;
   onReportDownloaded?: (filename: string) => void;
 }
@@ -95,6 +106,7 @@ const NAV_ITEMS: {
   icon: React.ComponentType<{ className?: string }>;
 }[] = [
   { id: 'overview', label: 'Overview', shortLabel: 'Overview', icon: LayoutGrid },
+  { id: 'trajectory', label: 'Progress & Trajectory', shortLabel: 'Trajectory', icon: Repeat2 },
   { id: 'performance', label: 'Performance Analysis', shortLabel: 'Performance', icon: TrendingUp },
   { id: 'potential', label: 'Score Potential', shortLabel: 'Potential', icon: Sparkles },
   { id: 'attempts', label: 'Attempt Analysis', shortLabel: 'Attempts', icon: CornerUpRight },
@@ -119,6 +131,7 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
   onReviewAttempt,
   onDeleteAttempt,
   onLaunchPractice,
+  onReattemptTest,
   onAttemptUpdated,
   onReportDownloaded,
 }) => {
@@ -184,20 +197,25 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
     return deriveAttemptAnalytics(activeAttempt, activeTest);
   }, [activeAttempt, activeTest]);
 
+  const trajectory = useMemo(
+    () => buildCrossAttemptTrajectory(attempts, tests),
+    [attempts, tests]
+  );
+
+  const activeOrdinal = activeAttempt
+    ? trajectory.ordinalsByAttemptId[activeAttempt.id] || null
+    : null;
+  const activeTrajectoryPoint = activeAttempt
+    ? trajectory.pointsByAttemptId[activeAttempt.id] || null
+    : null;
+
   const attemptSelectOptions = useMemo(
     () =>
-      submittedAttempts.map((att) => {
-        const shortName = att.testName.length > 16 ? `${att.testName.slice(0, 15)}…` : att.testName;
-        const dateStr = new Date(att.startTime).toLocaleDateString(undefined, {
-          month: 'short',
-          day: 'numeric',
-        });
-        return {
-          value: att.id,
-          label: `${shortName} · ${dateStr}`,
-        };
-      }),
-    [submittedAttempts]
+      submittedAttempts.map((att) => ({
+        value: att.id,
+        label: formatAttemptSelectorLabel(att, trajectory.ordinalsByAttemptId[att.id]),
+      })),
+    [submittedAttempts, trajectory.ordinalsByAttemptId]
   );
 
   const handleUpdateErrorTag = async (questionId: string, tag: ErrorTag | null) => {
@@ -301,6 +319,10 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
                     <GlassDropdownMenuItem onSelect={() => onReviewAttempt(activeAttempt)}>
                       <BookOpen />
                       View Solutions
+                    </GlassDropdownMenuItem>
+                    <GlassDropdownMenuItem onSelect={() => onReattemptTest(activeTest.id)}>
+                      <RotateCcw />
+                      Reattempt This Paper
                     </GlassDropdownMenuItem>
                     <GlassDropdownMenuSeparator />
                     <GlassDropdownMenuItem
@@ -427,6 +449,10 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
                       <GlassDropdownMenuItem onSelect={() => onReviewAttempt(activeAttempt)}>
                         <BookOpen />
                         View Full Solutions
+                      </GlassDropdownMenuItem>
+                      <GlassDropdownMenuItem onSelect={() => onReattemptTest(activeTest.id)}>
+                        <RotateCcw />
+                        Reattempt This Paper
                       </GlassDropdownMenuItem>
                       <GlassDropdownMenuSeparator />
                       <GlassDropdownMenuItem
@@ -580,7 +606,73 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
         ))}
 
       {/* Right Main Analysis Workspace */}
-      <section className="flex-1 min-w-0 w-full">
+      <section className="flex-1 min-w-0 w-full space-y-4">
+        {activeOrdinal && activeOrdinal.totalAttemptsForTest > 1 && (
+          <div
+            data-testid="repeat-attempt-banner"
+            className="apple-card px-4 py-3 border-[var(--accent-border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          >
+            <div className="flex items-center gap-2.5 flex-1 min-w-0">
+              <div className="w-8 h-8 rounded-full bg-[var(--accent-tint)] text-[var(--accent-text)] flex items-center justify-center shrink-0">
+                <Repeat2 className="w-4 h-4" />
+              </div>
+              <div className="min-w-0 flex-1 text-[12.5px]">
+                <div className="font-semibold text-[var(--label)] flex flex-wrap items-center gap-2">
+                  <span>
+                    Attempt #{activeOrdinal.attemptNumber} of {activeOrdinal.totalAttemptsForTest}{' '}
+                    on this paper
+                  </span>
+                  {activeTrajectoryPoint && activeTrajectoryPoint.samePaperScoreDelta !== null && (
+                    <span
+                      className={`font-mono text-[12px] font-semibold ${
+                        activeTrajectoryPoint.samePaperScoreDelta > 0
+                          ? 'text-[var(--green)]'
+                          : activeTrajectoryPoint.samePaperScoreDelta < 0
+                            ? 'text-[var(--red)]'
+                            : 'text-[var(--label-2)]'
+                      }`}
+                    >
+                      ({activeTrajectoryPoint.samePaperScoreDelta > 0 ? '+' : ''}
+                      {activeTrajectoryPoint.samePaperScoreDelta} marks vs Attempt #
+                      {activeOrdinal.attemptNumber - 1})
+                    </span>
+                  )}
+                </div>
+                <p className="text-[12px] text-[var(--label-2)] truncate">
+                  You have attempted {analytics.testName} {activeOrdinal.totalAttemptsForTest} times. Switch attempts from Attempt Record or compare all tries.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {activeSection !== 'trajectory' && (
+                <GlassButton
+                  type="button"
+                  size="sm"
+                  material="tinted"
+                  data-testid="banner-compare-attempts-btn"
+                  onClick={() => setActiveSection('trajectory')}
+                  className="bg-[var(--glass-btn-surface)] text-[var(--label)]"
+                >
+                  Compare Attempts
+                </GlassButton>
+              )}
+              <GlassButton
+                type="button"
+                size="sm"
+                material="tinted"
+                data-testid="banner-reattempt-btn"
+                icon={<RotateCcw />}
+                iconPosition="start"
+                onClick={() => onReattemptTest(activeTest.id)}
+                className="bg-[var(--accent-fill)] text-white"
+              >
+                Reattempt
+              </GlassButton>
+            </div>
+          </div>
+        )}
+
         <div key={activeSection} className="view-smooth-enter">
           {activeSection === 'overview' && (
             <OverviewView
@@ -592,9 +684,21 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
           )}
           {activeSection !== 'overview' && (
             <Suspense fallback={<SectionFallback />}>
+              {activeSection === 'trajectory' && (
+                <TrajectoryView
+                  trajectory={trajectory}
+                  activeAttemptId={activeAttempt.id}
+                  activeTestId={activeTest.id}
+                  activeTestName={analytics.testName}
+                  onSelectAttempt={(attemptId) => setSelectedAttemptId(attemptId)}
+                  onReattemptTest={onReattemptTest}
+                />
+              )}
               {activeSection === 'performance' && (
                 <PerformanceView
                   analytics={analytics}
+                  attempt={activeAttempt}
+                  questions={activeTest.questions}
                   mode={viewMode}
                   onUpdateErrorTag={handleUpdateErrorTag}
                 />

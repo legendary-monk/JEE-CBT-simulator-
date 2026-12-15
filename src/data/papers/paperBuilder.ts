@@ -13,6 +13,9 @@ export interface PaperQuestionInput {
   answerType: 'mcq' | 'numerical';
   section: string;
   marks: number;
+  negativeMarks?: number;
+  passageTitle?: string;
+  passage?: string;
   text: string;
   options?: string[];
   correctOptionIndex?: number;
@@ -30,7 +33,14 @@ export function mcq(
   options: [string, string, string, string],
   correctOptionIndex: 0 | 1 | 2 | 3,
   solution: string,
-  extra?: { section?: string; marks?: number; isBonus?: boolean }
+  extra?: {
+    section?: string;
+    marks?: number;
+    negativeMarks?: number;
+    passageTitle?: string;
+    passage?: string;
+    isBonus?: boolean;
+  }
 ): PaperQuestionInput {
   return {
     subject,
@@ -39,6 +49,9 @@ export function mcq(
     answerType: 'mcq',
     section: extra?.section ?? (extra?.isBonus ? 'Bonus' : 'Section A'),
     marks: extra?.marks ?? 4,
+    negativeMarks: extra?.negativeMarks,
+    passageTitle: extra?.passageTitle,
+    passage: extra?.passage,
     text,
     options,
     correctOptionIndex,
@@ -54,7 +67,15 @@ export function num(
   text: string,
   correctNumericalAnswer: string | number,
   solution: string,
-  extra?: { section?: string; marks?: number; tolerance?: number; isBonus?: boolean }
+  extra?: {
+    section?: string;
+    marks?: number;
+    negativeMarks?: number;
+    tolerance?: number;
+    passageTitle?: string;
+    passage?: string;
+    isBonus?: boolean;
+  }
 ): PaperQuestionInput {
   return {
     subject,
@@ -63,6 +84,9 @@ export function num(
     answerType: 'numerical',
     section: extra?.section ?? 'Section B',
     marks: extra?.marks ?? 4,
+    negativeMarks: extra?.negativeMarks,
+    passageTitle: extra?.passageTitle,
+    passage: extra?.passage,
     text,
     correctNumericalAnswer: String(correctNumericalAnswer),
     numericalTolerance: extra?.tolerance ?? 0,
@@ -121,6 +145,9 @@ export function buildFullPaperTest(meta: FullPaperMeta, items: PaperQuestionInpu
       isBonus: item.isBonus ?? false,
       answerType: item.answerType,
       marks: item.marks,
+      negativeMarks: item.negativeMarks !== undefined ? item.negativeMarks : null,
+      passageTitle: item.passageTitle,
+      passage: item.passage,
       body: item.text,
       options,
       correctOptionId,
@@ -175,6 +202,11 @@ export function serializeTestToTex(test: Test): string {
     lines.push(`\\answertype{${q.answerType}}`);
     if (q.difficulty) lines.push(`\\difficulty{${q.difficulty}}`);
     if (q.marks !== null) lines.push(`\\marks{${q.marks}}`);
+    if (q.negativeMarks !== null && q.negativeMarks !== undefined) {
+      lines.push(`\\negativemarks{${q.negativeMarks}}`);
+    }
+    if (q.passageTitle) lines.push(`\\passagetitle{${q.passageTitle}}`);
+    if (q.passage) lines.push(`\\passage{${q.passage}}`);
     if (q.isBonus) lines.push('\\bonus{true}');
     lines.push(q.body);
 

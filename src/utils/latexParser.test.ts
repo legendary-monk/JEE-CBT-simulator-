@@ -127,8 +127,8 @@ test('parses scientific notation and checks numerical match with tolerance', () 
 
 import { FULL_PAST_PAPERS, serializeTestToTex } from '../data/pastPapers';
 
-test('all 8 full-length past papers (896 Qs total) match official blueprints, have unique questions, and compile with zero LaTeX/KaTeX errors', () => {
-  assert.equal(FULL_PAST_PAPERS.length, 8);
+test('all 10 full-length past papers (1,076 Qs total) match official blueprints, have unique questions, and compile with zero LaTeX/KaTeX errors', () => {
+  assert.equal(FULL_PAST_PAPERS.length, 10);
 
   const expectedCounts: Record<string, number> = {
     'past-jee-main-2024-27s1': 75,
@@ -139,6 +139,8 @@ test('all 8 full-length past papers (896 Qs total) match official blueprints, ha
     'past-kcet-2023': 180,
     'past-jee-adv-2024-p1': 51,
     'past-jee-adv-2023-p1': 51,
+    'past-ugee-2025': 90,
+    'past-ugee-2024': 90,
   };
 
   let grandTotal = 0;
@@ -163,7 +165,7 @@ test('all 8 full-length past papers (896 Qs total) match official blueprints, ha
       `Paper ${paper.id} contains duplicate question stems`
     );
 
-    // Subject & bonus invariants
+    // Subject & section invariants
     if (preset === 'jee-main') {
       assert.equal(paper.questions.filter((q) => q.subject === 'Physics').length, 25);
       assert.equal(paper.questions.filter((q) => q.subject === 'Chemistry').length, 25);
@@ -183,9 +185,22 @@ test('all 8 full-length past papers (896 Qs total) match official blueprints, ha
       assert.equal(paper.questions.filter((q) => q.subject === 'Physics').length, 60);
       assert.equal(paper.questions.filter((q) => q.subject === 'Chemistry').length, 60);
       assert.equal(paper.questions.filter((q) => q.subject === 'Mathematics').length, 60);
+    } else if (preset === 'ugee') {
+      const supr = paper.questions.filter((q) => q.section === 'SUPR');
+      const reap = paper.questions.filter((q) => q.section === 'REAP');
+      assert.equal(supr.length, 40, `Paper ${paper.id} expected 40 SUPR Qs`);
+      assert.equal(reap.length, 50, `Paper ${paper.id} expected 50 REAP Qs`);
+      assert.ok(
+        reap.filter((q) => Boolean(q.passage)).length >= 30,
+        `Paper ${paper.id} expected >= 30 passage-linked REAP Qs`
+      );
+      assert.ok(
+        reap.filter((q) => q.answerType === 'numerical').length >= 3,
+        `Paper ${paper.id} expected >= 3 numerical REAP Qs`
+      );
     }
 
-    // Round-trip strict LaTeX + KaTeX syntax compilation on ALL 896 questions
+    // Round-trip strict LaTeX + KaTeX syntax compilation on ALL 1,076 questions
     const tex = serializeTestToTex(paper);
     const parsed = parseTexFile(tex);
     assert.equal(
@@ -200,11 +215,13 @@ test('all 8 full-length past papers (896 Qs total) match official blueprints, ha
     );
   }
 
-  assert.equal(grandTotal, 896);
+  assert.equal(grandTotal, 1076);
   assert.equal(countsByExam['jee-main'], 2);
   assert.equal(countsByExam['bitsat'], 2);
   assert.equal(countsByExam['kcet'], 2);
   assert.equal(countsByExam['jee-advanced'], 2);
+  assert.equal(countsByExam['ugee'], 2);
 });
+
 
 

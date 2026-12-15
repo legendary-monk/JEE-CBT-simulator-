@@ -235,6 +235,22 @@ export const AttemptReview: React.FC<AttemptReviewProps> = ({
                 </div>
               </div>
 
+              {/* Shared Passage (e.g., UGEE REAP Linguistics / Science / DI sets) */}
+              {currentQuestion.passage && (
+                <div className="p-4 rounded-xl bg-[var(--bg-inset)] border border-[var(--separator-strong)]/60 space-y-1.5">
+                  {currentQuestion.passageTitle && (
+                    <div className="text-xs font-semibold text-[var(--accent-text)]">
+                      {currentQuestion.passageTitle}
+                    </div>
+                  )}
+                  <LatexRenderer
+                    text={currentQuestion.passage}
+                    className="text-sm text-[var(--label-2)] leading-relaxed whitespace-pre-line"
+                    darkSurface
+                  />
+                </div>
+              )}
+
               {/* Statement */}
               <div className="p-4 rounded-xl bg-[var(--bg-inset)] border border-[var(--separator)]/45 text-[var(--label)]">
                 <LatexRenderer text={currentQuestion.body} className="text-sm text-[var(--label)]" darkSurface />
