@@ -14,7 +14,7 @@
 
 <br />
 
-<img src="./assets/feynman-chalkboard-banner.jpg" alt="Feynman-inspired illustration of a physicist solving calculus and quantum diagrams on a chalkboard" width="100%" />
+<img src="./assets/feynman-chalkboard.jpg" alt="Richard Feynman solving equations at a chalkboard" width="720" />
 
 > *"What I cannot create, I do not understand."* — Richard P. Feynman
 
@@ -124,7 +124,7 @@ Numerical questions also support `\tolerance{...}` (including scientific notatio
 
 ```text
 ├── assets/
-│   └── feynman-chalkboard-banner.jpg   # README hero illustration
+│   └── feynman-chalkboard.jpg          # Richard Feynman chalkboard photo
 ├── public/
 │   ├── icon.svg
 │   ├── manifest.json                   # PWA manifest
@@ -169,9 +169,3 @@ Numerical questions also support `\tolerance{...}` (including scientific notatio
 - **Charts & Analytics:** Recharts
 - **Local Storage:** IndexedDB via `idb`
 - **Build & Test:** Vite 6, TypeScript 5.8, `tsx` + `node:test`
-
----
-
-## Note on the Hero Artwork
-
-The banner at the top is an original Feynman-inspired chalkboard illustration created for this README (`assets/feynman-chalkboard-banner.jpg`).
