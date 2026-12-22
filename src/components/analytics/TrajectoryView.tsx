@@ -226,7 +226,9 @@ export const TrajectoryView: React.FC<TrajectoryViewProps> = ({
                 {fmtSigned(accuracyDelta, '%')} vs #1
               </span>
             ) : (
-              <span className="text-[12px] text-[var(--label-2)]">Avg {trajectory.averageAccuracy}%</span>
+              <span className="text-[12px] text-[var(--label-2)]">
+                {scope === 'current-paper' ? 'Baseline' : `Avg ${trajectory.averageAccuracy}%`}
+              </span>
             )}
           </div>
         </div>
@@ -283,7 +285,7 @@ export const TrajectoryView: React.FC<TrajectoryViewProps> = ({
                 tickLine={false}
               />
               <YAxis
-                domain={[0, 100]}
+                domain={[(dataMin: number) => Math.min(0, Math.floor(dataMin / 10) * 10), 100]}
                 unit="%"
                 stroke={chartPalette.axis}
                 tick={{ fill: chartPalette.axis, fontSize: 12 }}

@@ -11,6 +11,7 @@ export interface SwitchProps {
   labelSide?: 'left' | 'right';
   disabled?: boolean;
   name?: string;
+  ariaLabel?: string;
 }
 
 const TRACK_SIZE = {
@@ -29,6 +30,7 @@ export const Switch: React.FC<SwitchProps> = ({
   labelSide = 'right',
   disabled = false,
   name,
+  ariaLabel,
 }) => {
   const id = useId();
   const s = TRACK_SIZE[size];
@@ -39,7 +41,7 @@ export const Switch: React.FC<SwitchProps> = ({
       type="button"
       role="switch"
       aria-checked={checked}
-      aria-label={label || 'Toggle switch'}
+      aria-label={ariaLabel || label || 'Toggle switch'}
       disabled={disabled}
       onClick={() => onChange?.(!checked)}
       style={{ backgroundColor: checked ? color : 'var(--fill)' }}

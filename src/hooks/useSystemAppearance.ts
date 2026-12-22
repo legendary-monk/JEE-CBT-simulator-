@@ -27,6 +27,8 @@ export function useSystemAppearance(): SystemAppearance {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
 
+    let rafId: number | null = null;
+
     const apply = (isDark: boolean, isLiveChange = false) => {
       const root = document.documentElement;
       if (isLiveChange) {
@@ -34,8 +36,12 @@ export function useSystemAppearance(): SystemAppearance {
       }
       root.classList.toggle('dark', isDark);
       if (isLiveChange) {
+        if (rafId !== null) {
+          window.cancelAnimationFrame(rafId);
+        }
         void root.offsetHeight;
-        window.requestAnimationFrame(() => {
+        rafId = window.requestAnimationFrame(() => {
+          rafId = null;
           root.classList.remove('appearance-switching');
         });
       }
@@ -46,7 +52,14 @@ export function useSystemAppearance(): SystemAppearance {
 
     const onChange = (e: MediaQueryListEvent) => apply(e.matches, true);
     mq.addEventListener('change', onChange);
-    return () => mq.removeEventListener('change', onChange);
+    return () => {
+      mq.removeEventListener('change', onChange);
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      document.documentElement.classList.remove('appearance-switching');
+    };
   }, []);
 
   return appearance;

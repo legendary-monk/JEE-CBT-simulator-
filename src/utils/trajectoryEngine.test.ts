@@ -223,3 +223,85 @@ test('formatAttemptSelectorLabel adds clear #N/M prefix when a paper is attempte
   assert.equal(l2.startsWith('#2/2 · '), true);
   assert.notEqual(l1, l2);
 });
+
+test('CORE-14: same-paper pct and accuracy deltas match rounded point values without ±0.1 drift', () => {
+  const t3: Test = {
+    id: 't3',
+    name: 'Rounding Check',
+    questions: [0, 1, 2].map((i) => ({
+      id: `t3-q${i}`,
+      subject: 'Physics',
+      topic: 'Optics',
+      section: 'Section A',
+      answerType: 'mcq' as const,
+      marks: 4,
+      negativeMarks: -1,
+      body: `Q${i}`,
+      options: [
+        { id: 'a', questionId: `t3-q${i}`, text: 'A', orderIndex: 0 },
+        { id: 'b', questionId: `t3-q${i}`, text: 'B', orderIndex: 1 },
+      ],
+      correctOptionId: 'a',
+      correctValue: null,
+      tolerance: null,
+      modelAnswer: null,
+      difficulty: 'easy' as const,
+    })),
+    createdAt: 1700000000000,
+    examConfig: {
+      examType: 'jee-main',
+      examLabel: 'JEE Main',
+      durationMinutes: 180,
+      hasBonusSection: false,
+      bonusQuestionCount: 0,
+    },
+    defaultMarkingScheme: defaultScheme,
+  };
+
+  const make3QAttempt = (id: string, startTime: number, answers: string[]): Attempt => ({
+    id,
+    testId: t3.id,
+    testName: t3.name,
+    candidateName: 'Aarav',
+    startTime,
+    endTime: startTime + 60000,
+    timeLeftSeconds: 10000,
+    examEndTimestamp: startTime + 180 * 60 * 1000,
+    tabSwitchCount: 0,
+    responses: Object.fromEntries(
+      t3.questions.map((q, i) => {
+        const ans = answers[i];
+        const ok = ans === '' ? null : ans === 'a';
+        return [
+          q.id,
+          {
+            questionId: q.id,
+            answer: ans,
+            timeSpentSeconds: 10,
+            activeTimeMs: 10000,
+            isMarkedForReview: false,
+            isAnswered: ans !== '',
+            state: ans !== '' ? 'ANSWERED' : 'NOT_ANSWERED',
+            isCorrect: ok,
+            earnedMarks: ok === true ? 4 : ok === false ? -1 : 0,
+            selfAssessment: null,
+          },
+        ];
+      })
+    ),
+    markingScheme: defaultScheme,
+    examConfig: t3.examConfig,
+    isSubmitted: true,
+  });
+
+  // 1/3 correct = 33.33% -> round1 = 33.3; 2/3 correct = 66.67% -> round1 = 66.7
+  // Note: 66.67 - 33.33 = 33.34 -> round1 = 33.3, whereas 66.7 - 33.3 = 33.4!
+  const a1 = make3QAttempt('r1', 1000, ['a', 'b', 'b']); // 1/3 evaluated = 33.33%
+  const a2 = make3QAttempt('r2', 2000, ['a', 'a', 'b']); // 2/3 evaluated = 66.67%
+  const traj = buildCrossAttemptTrajectory([a1, a2], [t3]);
+  const p1 = traj.pointsByAttemptId['r1'];
+  const p2 = traj.pointsByAttemptId['r2'];
+  assert.equal(p2.samePaperAccuracyDelta, Number((p2.accuracy - p1.accuracy).toFixed(1)));
+  assert.equal(p2.samePaperScorePctDelta, Number((p2.scorePct - p1.scorePct).toFixed(1)));
+});
+

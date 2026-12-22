@@ -48,6 +48,19 @@ export const ScorePotentialView: React.FC<ScorePotentialViewProps> = ({ analytic
         q.errorTag === 'silly_mistake' ||
         q.errorTag === 'misread_question')
   ).length;
+  const incorrectRows = analytics.questions.filter((q) => q.status === 'incorrect');
+  const remainingWrongRows = avoidOvertimeWrong
+    ? incorrectRows.filter((q) => q.quadrant !== 'overtime_incorrect')
+    : incorrectRows;
+  const eligibleErrorRows = fixCalculationErrorsOnly
+    ? remainingWrongRows.filter(
+        (r) =>
+          r.errorTag === 'calculation_error' ||
+          r.errorTag === 'silly_mistake' ||
+          r.errorTag === 'misread_question'
+      )
+    : remainingWrongRows;
+  const displayedMarksGain = Number((sim.projectedScore - analytics.totalScore).toFixed(2));
 
   return (
     <div className="space-y-5">
@@ -105,7 +118,9 @@ export const ScorePotentialView: React.FC<ScorePotentialViewProps> = ({ analytic
 
             <div className="ml-auto apple-inset-card px-4 py-2.5 text-right">
               <div className="text-[12px] font-medium text-[var(--label-2)]">Total Gain</div>
-              <div className="text-[22px] font-bold text-[var(--green)]">+{sim.marksGain} marks</div>
+              <div className="text-[22px] font-bold text-[var(--green)]">
+                {displayedMarksGain >= 0 ? `+${displayedMarksGain}` : displayedMarksGain} marks
+              </div>
             </div>
           </div>
 
@@ -223,6 +238,7 @@ export const ScorePotentialView: React.FC<ScorePotentialViewProps> = ({ analytic
             >
               <RangeSlider
                 label=""
+                ariaLabel="Convert Incorrect Answers to Correct (%)"
                 min={0}
                 max={100}
                 step={5}
@@ -236,13 +252,25 @@ export const ScorePotentialView: React.FC<ScorePotentialViewProps> = ({ analytic
             </div>
             <p className="text-[12px] text-[var(--label-2)] leading-relaxed">
               {(() => {
-                const sample = analytics.questions[0];
-                const pos = sample?.maxMarks ?? 4;
-                const neg =
-                  analytics.questions.find((q) => q.status === 'incorrect')?.penaltyMarks ??
-                  (analytics.examType === 'kcet' ? 0 : 1);
-                const swing = pos + neg;
-                return `Each prevented error yields a +${swing} mark swing (+${pos}/${neg > 0 ? `−${neg}` : '0'} · ${analytics.incorrect} total wrong answers).`;
+                if (eligibleErrorRows.length === 0) {
+                  if (analytics.incorrect === 0) {
+                    return 'No incorrect answers to convert in this attempt.';
+                  }
+                  return `0 eligible wrong answers under current filters (${analytics.incorrect} total wrong).`;
+                }
+                const swings = eligibleErrorRows.map((r) => r.maxMarks + r.penaltyMarks);
+                const uniqueSwings = new Set(swings);
+                if (uniqueSwings.size === 1) {
+                  const first = eligibleErrorRows[0];
+                  const pos = first.maxMarks;
+                  const neg = first.penaltyMarks;
+                  const swing = pos + neg;
+                  return `Each prevented error yields a +${swing} mark swing (+${pos}/${neg > 0 ? `−${neg}` : '0'} · ${eligibleErrorRows.length} eligible of ${analytics.incorrect} wrong).`;
+                }
+                const avgSwing = Number(
+                  (swings.reduce((acc, s) => acc + s, 0) / swings.length).toFixed(1)
+                );
+                return `Avg +${avgSwing} mark swing per prevented error across ${eligibleErrorRows.length} eligible wrong answer${eligibleErrorRows.length === 1 ? '' : 's'} (${analytics.incorrect} total wrong).`;
               })()}
             </p>
           </div>
@@ -264,6 +292,7 @@ export const ScorePotentialView: React.FC<ScorePotentialViewProps> = ({ analytic
             >
               <RangeSlider
                 label=""
+                ariaLabel="Capture Unattempted Easy Questions (%)"
                 min={0}
                 max={100}
                 step={5}
@@ -298,6 +327,7 @@ export const ScorePotentialView: React.FC<ScorePotentialViewProps> = ({ analytic
                 checked={avoidOvertimeWrong}
                 onChange={setAvoidOvertimeWrong}
                 label=""
+                ariaLabel="Skip Overtime Wrong Traps"
                 color="#007aff"
                 theme={appearance}
                 size="md"
@@ -320,6 +350,7 @@ export const ScorePotentialView: React.FC<ScorePotentialViewProps> = ({ analytic
                 checked={fixCalculationErrorsOnly}
                 onChange={setFixCalculationErrorsOnly}
                 label=""
+                ariaLabel="Restrict Recovery to Calculation or Silly Errors"
                 color="#30d158"
                 theme={appearance}
                 size="md"

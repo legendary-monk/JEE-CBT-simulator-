@@ -12,6 +12,7 @@ export interface RangeSliderProps {
   color?: string;
   size?: 'sm' | 'md' | 'lg' | 'xl';
   showValue?: boolean;
+  ariaLabel?: string;
 }
 
 export const RangeSlider: React.FC<RangeSliderProps> = ({
@@ -24,6 +25,7 @@ export const RangeSlider: React.FC<RangeSliderProps> = ({
   name,
   color = 'var(--accent-fill)',
   showValue = true,
+  ariaLabel,
 }) => {
   const id = useId();
   const pct = max > min ? Math.max(0, Math.min(100, ((value - min) / (max - min)) * 100)) : 0;
@@ -59,7 +61,7 @@ export const RangeSlider: React.FC<RangeSliderProps> = ({
           max={max}
           step={step}
           value={value}
-          aria-label={label || 'Range slider'}
+          aria-label={ariaLabel || label || 'Range slider'}
           onChange={(e) => onChange?.(Number(e.target.value))}
           className="opt-range-input absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
         />

@@ -207,3 +207,23 @@ test('virtual numpad handles digits, single decimal point, negative toggle, back
   assert.equal(formatMmSs(3599), '59:59');
   assert.equal(formatMmSs(7200), '120:00');
 });
+
+test('CORE-15/16: guards missing current question in navigation transitions and non-finite formatMmSs values', () => {
+  const emptySave = applySaveAndNext({}, [], 0, 'foo');
+  assert.equal(emptySave.nextIndex, 0);
+  assert.equal(emptySave.nextDraftAnswer, '');
+  assert.equal(emptySave.committedChanged, false);
+  assert.deepEqual(emptySave.responses, {});
+
+  const emptyMark = applyMarkForReviewAndNext({}, [], 2, 'bar');
+  assert.equal(emptyMark.nextIndex, 0);
+  assert.equal(emptyMark.nextDraftAnswer, '');
+  assert.equal(emptyMark.committedChanged, false);
+  assert.deepEqual(emptyMark.responses, {});
+
+  assert.equal(formatMmSs(NaN), '00:00');
+  assert.equal(formatMmSs(Infinity), '00:00');
+  assert.equal(formatMmSs(-Infinity), '00:00');
+  assert.equal(formatMmSs(-5), '00:00');
+});
+

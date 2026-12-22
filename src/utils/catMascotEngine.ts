@@ -318,12 +318,13 @@ export class KonyaraChoreographyEngine {
     if (this.state === 'pet' || this.state === 'pounce') return;
     const found = this.toys.find((t) => t.id === toyId);
     if (!found) return;
+    const targetX = this.clampX(found.centerX);
     this.activeToyId = found.id;
-    this.targetX = this.clampX(found.centerX);
-    if (Math.abs(this.targetX - this.xPx) < 28) {
+    this.targetX = targetX;
+    if (Math.abs(targetX - this.xPx) < 28) {
       this.enterState('play', 2.0);
     } else {
-      this.enterState('walk', 2.6);
+      this.enterState('walk', 2.6, { x: targetX, toyId: found.id });
     }
   }
 
@@ -380,7 +381,11 @@ export class KonyaraChoreographyEngine {
     return { x: this.clampX(this.stageWidth * ratio), toyId: null };
   }
 
-  private enterState(next: KonyaraState, duration: number): void {
+  private enterState(
+    next: KonyaraState,
+    duration: number,
+    targetOverride?: { x: number; toyId: string | null }
+  ): void {
     this.state = next;
     this.stateTime = 0;
     this.stateDuration = Math.max(0.5, duration);
@@ -388,7 +393,7 @@ export class KonyaraChoreographyEngine {
     this.statesVisited.add(next);
 
     if (next === 'walk') {
-      const target = this.pickNextTargetX();
+      const target = targetOverride ?? this.pickNextTargetX();
       this.targetX = target.x;
       this.activeToyId = target.toyId;
       this.targetFacing = this.targetX >= this.xPx ? 1 : -1;

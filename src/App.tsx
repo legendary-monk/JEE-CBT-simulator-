@@ -190,13 +190,14 @@ export default function App() {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         if (examTest && !activeReviewAttempt) return;
+        if (fullResetDialogOpen || isResettingWorkspace || attemptToDelete || testToDelete) return;
         e.preventDefault();
         setCommandPaletteOpen((prev) => !prev);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [examTest, activeReviewAttempt]);
+  }, [examTest, activeReviewAttempt, fullResetDialogOpen, isResettingWorkspace, attemptToDelete, testToDelete]);
 
   const showNotification = useCallback((type: 'success' | 'error', message: string) => {
     if (type === 'success') {
@@ -495,10 +496,15 @@ export default function App() {
   }, [isResettingWorkspace, showNotification]);
 
   const handleImportBackup = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) {
-      const file = e.target.files[0];
-      const reader = new FileReader();
-      reader.onload = async (event) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onerror = () => {
+      showNotification('error', 'Failed to read backup file.');
+    };
+    reader.onload = async (event) => {
+      try {
         const text = event.target?.result as string;
         const res = await importDatabaseState(text);
         if (res.success) {
@@ -507,9 +513,14 @@ export default function App() {
         } else {
           showNotification('error', `Import failed: ${res.error}`);
         }
-      };
-      reader.readAsText(file);
-    }
+      } catch (err) {
+        showNotification(
+          'error',
+          `Import failed: ${err instanceof Error ? err.message : 'Unexpected error'}`
+        );
+      }
+    };
+    reader.readAsText(file);
   };
 
   const jumpToAnalyticsSection = useCallback((section: SectionKey) => {

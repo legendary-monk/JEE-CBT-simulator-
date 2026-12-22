@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { Attempt, ErrorTag, Question } from '../types';
 import { LatexRenderer } from './LatexRenderer';
 import { saveAttempt } from '../db';
@@ -36,6 +36,11 @@ export const AttemptReview: React.FC<AttemptReviewProps> = ({
 }) => {
   const [selectedQuestionId, setSelectedQuestionId] = useState<string>(testQuestions[0]?.id || '');
   const [filterMode, setFilterMode] = useState<'all' | 'incorrect' | 'unattempted' | 'correct'>('all');
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const latestAttemptRef = useRef<Attempt>(attempt);
+  if (latestAttemptRef.current.id !== attempt.id) {
+    latestAttemptRef.current = attempt;
+  }
 
   const telemetryStats = useMemo(
     () => deriveTelemetryStatsFromEvents(attempt.telemetryEvents, attempt.endTime),
@@ -61,8 +66,7 @@ export const AttemptReview: React.FC<AttemptReviewProps> = ({
 
   const currentQuestion =
     filteredQuestions.find((q) => q.id === selectedQuestionId) ||
-    filteredQuestions[0] ||
-    testQuestions[0];
+    filteredQuestions[0];
   const currentResponse = currentQuestion ? attempt.responses[currentQuestion.id] : undefined;
   const reconciledActiveSeconds = useMemo(() => {
     if (!currentQuestion) return 0;
@@ -73,53 +77,69 @@ export const AttemptReview: React.FC<AttemptReviewProps> = ({
   }, [currentQuestion, currentResponse, telemetryStats]);
 
   const handleTagError = (tag: ErrorTag | null) => {
-    if (!currentQuestion || !currentResponse) return;
+    if (!currentQuestion) return;
+    const baseAttempt = latestAttemptRef.current;
+    const baseResponse = baseAttempt.responses[currentQuestion.id];
+    if (!baseResponse) return;
     const updatedAttempt: Attempt = {
-      ...attempt,
+      ...baseAttempt,
       responses: {
-        ...attempt.responses,
+        ...baseAttempt.responses,
         [currentQuestion.id]: {
-          ...currentResponse,
-          errorTag: currentResponse.errorTag === tag ? null : tag,
+          ...baseResponse,
+          errorTag: baseResponse.errorTag === tag ? null : tag,
         },
       },
     };
+    latestAttemptRef.current = updatedAttempt;
+    setSaveError(null);
     saveAttempt(updatedAttempt)
       .then(() => onReviewUpdated(updatedAttempt))
-      .catch((err) => console.error('Failed to persist error tag:', err));
+      .catch((err) => {
+        console.error('Failed to persist error tag:', err);
+        setSaveError('Failed to save error tag. Please try again.');
+      });
   };
 
   const handleGradeSubjective = (assessment: 'correct' | 'partial' | 'incorrect') => {
-    if (!currentQuestion || !currentResponse) return;
+    if (!currentQuestion) return;
+    const baseAttempt = latestAttemptRef.current;
+    const baseResponse = baseAttempt.responses[currentQuestion.id];
+    if (!baseResponse) return;
     let earnedMarks = 0;
     let isCorrect = false;
     if (assessment === 'correct') {
-      earnedMarks = attempt.markingScheme.subjectivePositive;
+      earnedMarks = baseAttempt.markingScheme.subjectivePositive;
       isCorrect = true;
     } else if (assessment === 'partial') {
-      earnedMarks = Math.round(attempt.markingScheme.subjectivePositive / 2);
+      earnedMarks = Math.round(baseAttempt.markingScheme.subjectivePositive / 2);
       isCorrect = true;
     } else {
-      earnedMarks = attempt.markingScheme.subjectiveNegative;
+      earnedMarks = baseAttempt.markingScheme.subjectiveNegative;
       isCorrect = false;
     }
 
     const updatedAttempt: Attempt = {
-      ...attempt,
+      ...baseAttempt,
       responses: {
-        ...attempt.responses,
+        ...baseAttempt.responses,
         [currentQuestion.id]: {
-          ...currentResponse,
+          ...baseResponse,
           selfAssessment: assessment,
           isCorrect,
           earnedMarks,
         },
       },
     };
+    latestAttemptRef.current = updatedAttempt;
+    setSaveError(null);
 
     saveAttempt(updatedAttempt)
       .then(() => onReviewUpdated(updatedAttempt))
-      .catch((err) => console.error('Failed to save subjective assessment:', err));
+      .catch((err) => {
+        console.error('Failed to save subjective assessment:', err);
+        setSaveError('Failed to save subjective assessment. Please try again.');
+      });
   };
 
   return (
@@ -202,6 +222,22 @@ export const AttemptReview: React.FC<AttemptReviewProps> = ({
 
         {/* Right Detailed Question & Root-Cause Tagging */}
         <div className="lg:col-span-9 apple-card p-5 sm:p-6 space-y-6">
+          {saveError && (
+            <div
+              role="alert"
+              className="flex items-center justify-between gap-3 rounded-xl border border-[var(--red-border)] bg-[var(--red-tint)] px-3.5 py-2.5 text-xs text-[var(--red)]"
+            >
+              <span>{saveError}</span>
+              <button
+                type="button"
+                onClick={() => setSaveError(null)}
+                aria-label="Dismiss save error"
+                className="p-0.5 hover:opacity-80 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
           {currentQuestion && currentResponse ? (
             <>
               {/* Context Bar */}
@@ -377,6 +413,10 @@ export const AttemptReview: React.FC<AttemptReviewProps> = ({
                 </div>
               )}
             </>
+          ) : filteredQuestions.length === 0 ? (
+            <div className="py-16 text-center text-[var(--label-2)] text-sm">
+              No questions match the current filter ({filterMode}).
+            </div>
           ) : (
             <div className="py-16 text-center text-[var(--label-2)] text-sm">Select a question to inspect.</div>
           )}

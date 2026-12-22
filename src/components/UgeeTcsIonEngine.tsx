@@ -103,6 +103,7 @@ export const UgeeTcsIonEngine: React.FC<UgeeTcsIonEngineProps> = ({
   const [feedbackNavigation, setFeedbackNavigation] = useState('Good');
   const [feedbackComment, setFeedbackComment] = useState('');
   const [isSavingFinal, setIsSavingFinal] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   // Telemetry & timing refs (zero re-render overhead)
   const attemptIdRef = useRef<string>(
@@ -114,6 +115,17 @@ export const UgeeTcsIonEngine: React.FC<UgeeTcsIonEngineProps> = ({
   const telemetryRef = useRef<TelemetryEvent[]>([]);
   const tabSwitchCountRef = useRef<number>(0);
   const finalAttemptRef = useRef<Attempt | null>(null);
+  const autoSavedFinalRef = useRef<boolean>(false);
+  const currentIdxRef = useRef<number>(currentIdx);
+  currentIdxRef.current = currentIdx;
+  const phaseRef = useRef<UgeePhase>(phase);
+  phaseRef.current = phase;
+  const sectionEndTimestampRef = useRef<number>(0);
+  const transitionEndTimestampRef = useRef<number>(0);
+  const suprSubmittedRef = useRef<boolean>(false);
+  const reapEnteredRef = useRef<boolean>(false);
+  const reapSubmittedRef = useRef<boolean>(false);
+  const transitionTimeoutRef = useRef<number | null>(null);
   const responsesRef = useRef<Record<string, QuestionResponse>>(responses);
   responsesRef.current = responses;
 
@@ -175,11 +187,34 @@ export const UgeeTcsIonEngine: React.FC<UgeeTcsIonEngineProps> = ({
     };
   }, [phase, pushEvent]);
 
+  // Close non-blocking exam modals on Escape
+  useEffect(() => {
+    if (activeModal === 'none') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setActiveModal('none');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeModal]);
+
   // Enter SUPR section after declaration
   const handleBeginExam = useCallback(() => {
     if (!declarationChecked) return;
     examStartTimeRef.current = Date.now();
     telemetryRef.current = [];
+    suprSubmittedRef.current = false;
+    reapEnteredRef.current = false;
+    reapSubmittedRef.current = false;
+    autoSavedFinalRef.current = false;
+    setSaveError(null);
+    transitionEndTimestampRef.current = 0;
+    if (transitionTimeoutRef.current !== null) {
+      window.clearTimeout(transitionTimeoutRef.current);
+      transitionTimeoutRef.current = null;
+    }
     pushEvent({ type: 'exam_start' });
 
     const firstSupr = partitioned.suprQuestions[0];
@@ -188,26 +223,39 @@ export const UgeeTcsIonEngine: React.FC<UgeeTcsIonEngineProps> = ({
       pushEvent({ type: 'question_enter', questionId: firstSupr.id, subject: firstSupr.subject });
     }
     setCurrentIdx(0);
+    currentIdxRef.current = 0;
     setDraftAnswer('');
     setSectionTimeLeft(partitioned.suprDurationSeconds);
+    sectionEndTimestampRef.current = Date.now() + partitioned.suprDurationSeconds * 1000;
     setActiveModal('none');
+    phaseRef.current = 'supr';
     setPhase('supr');
   }, [declarationChecked, partitioned.suprQuestions, partitioned.suprDurationSeconds, pushEvent]);
 
   // Transition SUPR -> SUPR Summary (auto-triggered at 00:00; unsaved draft discarded)
   const triggerSuprAutoSubmit = useCallback(() => {
-    const activeQ = partitioned.suprQuestions[currentIdx];
+    if (suprSubmittedRef.current || phaseRef.current !== 'supr') return;
+    suprSubmittedRef.current = true;
+    const activeQ = partitioned.suprQuestions[currentIdxRef.current];
     if (activeQ) {
       pushEvent({ type: 'question_leave', questionId: activeQ.id, subject: activeQ.subject });
     }
     setActiveModal('none');
     setDraftAnswer('');
     setSuprTransitionCountdown(5);
+    transitionEndTimestampRef.current = Date.now() + 5000;
+    phaseRef.current = 'supr_summary';
     setPhase('supr_summary');
-  }, [partitioned.suprQuestions, currentIdx, pushEvent]);
+  }, [partitioned.suprQuestions, pushEvent]);
 
   // Start REAP section automatically after SUPR summary
   const enterReapSection = useCallback(() => {
+    if (transitionTimeoutRef.current !== null) {
+      window.clearTimeout(transitionTimeoutRef.current);
+      transitionTimeoutRef.current = null;
+    }
+    if (reapEnteredRef.current || phaseRef.current !== 'supr_summary') return;
+    reapEnteredRef.current = true;
     const firstReap = partitioned.reapQuestions[0];
     if (firstReap) {
       setResponses((prev) => visitUgeeQuestion(prev, firstReap.id));
@@ -215,15 +263,20 @@ export const UgeeTcsIonEngine: React.FC<UgeeTcsIonEngineProps> = ({
       pushEvent({ type: 'question_enter', questionId: firstReap.id, subject: firstReap.subject });
     }
     setCurrentIdx(0);
+    currentIdxRef.current = 0;
     setDraftAnswer('');
     setSectionTimeLeft(partitioned.reapDurationSeconds);
+    sectionEndTimestampRef.current = Date.now() + partitioned.reapDurationSeconds * 1000;
     setActiveModal('none');
+    phaseRef.current = 'reap';
     setPhase('reap');
   }, [partitioned.reapQuestions, partitioned.reapDurationSeconds, pushEvent]);
 
   // Final REAP auto-submit at 00:00 -> grades & displays Final Read-Only Exam Summary
   const triggerReapAutoSubmit = useCallback(() => {
-    const activeQ = partitioned.reapQuestions[currentIdx];
+    if (reapSubmittedRef.current || phaseRef.current !== 'reap') return;
+    reapSubmittedRef.current = true;
+    const activeQ = partitioned.reapQuestions[currentIdxRef.current];
     if (activeQ) {
       pushEvent({ type: 'question_leave', questionId: activeQ.id, subject: activeQ.subject });
     }
@@ -253,49 +306,101 @@ export const UgeeTcsIonEngine: React.FC<UgeeTcsIonEngineProps> = ({
     setResponses(gradedResponses);
     setDraftAnswer('');
     setActiveModal('none');
+    phaseRef.current = 'final_summary';
     setPhase('final_summary');
-  }, [partitioned.reapQuestions, currentIdx, pushEvent, test, markingScheme, examConfig, candidateName]);
+  }, [partitioned.reapQuestions, pushEvent, test, markingScheme, examConfig, candidateName]);
 
-  // Active section strict countdown interval
+  const triggerSuprAutoSubmitRef = useRef(triggerSuprAutoSubmit);
+  triggerSuprAutoSubmitRef.current = triggerSuprAutoSubmit;
+  const triggerReapAutoSubmitRef = useRef(triggerReapAutoSubmit);
+  triggerReapAutoSubmitRef.current = triggerReapAutoSubmit;
+  const enterReapSectionRef = useRef(enterReapSection);
+  enterReapSectionRef.current = enterReapSection;
+
+  // Active section strict countdown interval (stable per phase, timestamp-backed)
   useEffect(() => {
     if (phase !== 'supr' && phase !== 'reap') return;
 
-    const timer = window.setInterval(() => {
-      setSectionTimeLeft((prev) => {
-        if (prev <= 1) {
-          window.clearInterval(timer);
-          // Execute auto-submit on next microtask so React state stays pure
-          window.setTimeout(() => {
-            if (phase === 'supr') {
-              triggerSuprAutoSubmit();
-            } else {
-              triggerReapAutoSubmit();
-            }
-          }, 0);
-          return 0;
+    if (sectionEndTimestampRef.current <= 0) {
+      const duration =
+        phase === 'supr' ? partitioned.suprDurationSeconds : partitioned.reapDurationSeconds;
+      sectionEndTimestampRef.current = Date.now() + duration * 1000;
+    }
+
+    const tick = () => {
+      const remaining = Math.max(0, Math.ceil((sectionEndTimestampRef.current - Date.now()) / 1000));
+      setSectionTimeLeft(remaining);
+      if (remaining <= 0) {
+        window.clearInterval(timer);
+        if (phase === 'supr') {
+          triggerSuprAutoSubmitRef.current();
+        } else {
+          triggerReapAutoSubmitRef.current();
         }
-        return prev - 1;
-      });
-    }, 1000);
+      }
+    };
+
+    const timer = window.setInterval(tick, 250);
+    tick();
 
     return () => window.clearInterval(timer);
-  }, [phase, triggerSuprAutoSubmit, triggerReapAutoSubmit]);
+  }, [phase]);
 
   // Brief auto-advance countdown on SUPR Transition Summary screen
   useEffect(() => {
     if (phase !== 'supr_summary') return;
-    const timer = window.setInterval(() => {
-      setSuprTransitionCountdown((prev) => {
-        if (prev <= 1) {
-          window.clearInterval(timer);
-          window.setTimeout(() => enterReapSection(), 0);
-          return 0;
+
+    if (transitionEndTimestampRef.current <= 0) {
+      transitionEndTimestampRef.current = Date.now() + 5000;
+    }
+
+    const tick = () => {
+      const remaining = Math.max(
+        0,
+        Math.ceil((transitionEndTimestampRef.current - Date.now()) / 1000)
+      );
+      setSuprTransitionCountdown(remaining);
+      if (remaining <= 0) {
+        window.clearInterval(timer);
+        if (transitionTimeoutRef.current !== null) {
+          window.clearTimeout(transitionTimeoutRef.current);
         }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [phase, enterReapSection]);
+        transitionTimeoutRef.current = window.setTimeout(() => {
+          transitionTimeoutRef.current = null;
+          enterReapSectionRef.current();
+        }, 0);
+      }
+    };
+
+    const timer = window.setInterval(tick, 250);
+    tick();
+
+    return () => {
+      window.clearInterval(timer);
+      if (transitionTimeoutRef.current !== null) {
+        window.clearTimeout(transitionTimeoutRef.current);
+        transitionTimeoutRef.current = null;
+      }
+    };
+  }, [phase]);
+
+  // Auto-save graded attempt immediately on reaching final_summary (idempotent by attempt ID)
+  useEffect(() => {
+    if (phase !== 'final_summary' || autoSavedFinalRef.current) return;
+    const attemptToSave = finalAttemptRef.current;
+    if (!attemptToSave) return;
+    autoSavedFinalRef.current = true;
+    setSaveError(null);
+    saveAttempt(attemptToSave).catch((err) => {
+      console.error('Auto-save of UGEE final attempt failed:', err);
+      autoSavedFinalRef.current = false;
+      setSaveError(
+        err instanceof Error
+          ? `Could not auto-save your results: ${err.message}. Please retry when proceeding.`
+          : 'Could not auto-save your results. Please retry when proceeding.'
+      );
+    });
+  }, [phase]);
 
   // Question Actions
   const handleSaveAndNext = useCallback(() => {
@@ -401,6 +506,7 @@ export const UgeeTcsIonEngine: React.FC<UgeeTcsIonEngineProps> = ({
   const handleFinalizeAndOpenAnalytics = useCallback(async () => {
     if (isSavingFinal) return;
     setIsSavingFinal(true);
+    setSaveError(null);
     try {
       const attemptToSave =
         finalAttemptRef.current ||
@@ -421,8 +527,17 @@ export const UgeeTcsIonEngine: React.FC<UgeeTcsIonEngineProps> = ({
           tabSwitchCount: tabSwitchCountRef.current,
         } satisfies Attempt);
 
+      finalAttemptRef.current = attemptToSave;
       await saveAttempt(attemptToSave);
+      autoSavedFinalRef.current = true;
       onExamSubmitted(attemptToSave);
+    } catch (err) {
+      console.error('Failed to save UGEE attempt:', err);
+      setSaveError(
+        err instanceof Error
+          ? `Failed to save your results: ${err.message}. Please try again.`
+          : 'Failed to save your results. Please try again.'
+      );
     } finally {
       setIsSavingFinal(false);
     }
@@ -894,6 +1009,15 @@ export const UgeeTcsIonEngine: React.FC<UgeeTcsIonEngineProps> = ({
                 </table>
               </div>
 
+              {saveError && (
+                <div
+                  role="alert"
+                  className="border border-[#D9534F] bg-[#FBEAEA] text-[#A94442] px-3.5 py-2.5 text-[12.5px]"
+                >
+                  {saveError}
+                </div>
+              )}
+
               <div className="flex justify-end pt-2 border-t border-[#E1E5EA]">
                 <button
                   type="button"
@@ -987,6 +1111,15 @@ export const UgeeTcsIonEngine: React.FC<UgeeTcsIonEngineProps> = ({
                   className="w-full border border-[#C6CCD4] px-3 py-2 text-[12.5px] bg-white text-[#222222] focus:outline-none focus:border-[#337AB7]"
                 />
               </div>
+
+              {saveError && (
+                <div
+                  role="alert"
+                  className="border border-[#D9534F] bg-[#FBEAEA] text-[#A94442] px-3.5 py-2.5 text-[12.5px]"
+                >
+                  {saveError}
+                </div>
+              )}
 
               <div className="flex justify-end pt-2">
                 <button
@@ -1442,6 +1575,9 @@ export const UgeeTcsIonEngine: React.FC<UgeeTcsIonEngineProps> = ({
       {/* READ-ONLY QUESTION PAPER MODAL (Timer keeps running underneath) */}
       {activeModal === 'question_paper' && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Question paper"
           data-testid="ugee-question-paper-modal"
           className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4"
         >
@@ -1506,6 +1642,9 @@ export const UgeeTcsIonEngine: React.FC<UgeeTcsIonEngineProps> = ({
       {/* READ-ONLY INSTRUCTIONS MODAL (Timer keeps running underneath) */}
       {activeModal === 'instructions' && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Exam instructions"
           data-testid="ugee-instructions-modal"
           className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4"
         >

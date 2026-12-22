@@ -382,7 +382,7 @@ export function deriveTelemetryStatsFromEvents(
             totalPausedMs += ts - pausedSinceTs;
           }
           isSessionPaused = false;
-          pausedSinceTs = null;
+          pausedSinceTs = isTabHidden ? ts : null;
         }
         activeQ = ev.questionId || null;
         segmentStartTs = isClockRunning() ? ts : null;
@@ -572,13 +572,15 @@ function interpolatePercentileFromCurve(
     }
   }
 
-  // Below lowest anchor (90%ile = ~80 marks in Jan 2026) -> smooth calibrated decay down to 0
+  // Below lowest anchor (90%ile = ~80 marks in Jan 2026) -> continuous monotonic decay down to 1.0
   const floor = points[points.length - 1];
-  if (marks <= 0) return Number(Math.max(1.0, 12.0 + marks * 0.2).toFixed(2));
-  // Empirically in JEE Main 2026: 80 marks ~ 90%ile, 55 marks ~ 80%ile, 35 marks ~ 65%ile, 18 marks ~ 45%ile
+  const zeroBaseline = Math.min(12.0, floor.percentile);
+  if (marks <= 0) {
+    return Number(Math.max(1.0, zeroBaseline + marks * 0.2).toFixed(2));
+  }
   const ratio = marks / Math.max(1, floor.marks);
-  const est = floor.percentile * Math.pow(ratio, 0.72);
-  return Number(Math.max(5.0, Math.min(floor.percentile - 0.1, est)).toFixed(2));
+  const est = zeroBaseline + (floor.percentile - zeroBaseline) * Math.pow(ratio, 0.65);
+  return Number(Math.max(zeroBaseline, Math.min(floor.percentile, est)).toFixed(2));
 }
 
 /**
@@ -593,7 +595,7 @@ export function estimateJeePercentile(score: number, maxScore: number): JeePerce
   // April 2026 mean is ~+21.3 marks higher at 99%ile (183 vs 161.7), tapering to ~+12 marks at 90%ile
   const aprCurve = JEE_2026_JAN_PERCENTILE_TABLE.map((r) => {
     const aprilOffset = r.percentile >= 99 ? 21.3 : r.percentile >= 95 ? 16.0 : 12.0;
-    return { marks: r.janMeanMarks + aprilOffset, percentile: r.percentile };
+    return { marks: Math.min(300, r.janMeanMarks + aprilOffset), percentile: r.percentile };
   });
 
   const meanPercentile = interpolatePercentileFromCurve(scaledScore300, meanCurve);
@@ -773,6 +775,7 @@ export function deriveAttemptAnalytics(attempt: Attempt, test: Test): DerivedAtt
       marksLost: number;
       maxScore: number;
       activeTimeSeconds: number;
+      attemptedActiveTimeSeconds: number;
       quadrants: Record<AttemptQuadrant, number>;
     }
   > = {};
@@ -835,6 +838,7 @@ export function deriveAttemptAnalytics(attempt: Attempt, test: Test): DerivedAtt
         marksLost: 0,
         maxScore: 0,
         activeTimeSeconds: 0,
+        attemptedActiveTimeSeconds: 0,
         quadrants: {
           perfect: 0,
           overtime_correct: 0,
@@ -920,6 +924,7 @@ export function deriveAttemptAnalytics(attempt: Attempt, test: Test): DerivedAtt
         subjectMap[q.subject].evaluated++;
         subjectMap[q.subject].correct++;
         subjectMap[q.subject].positiveScore += earnedMarks;
+        subjectMap[q.subject].attemptedActiveTimeSeconds += activeTimeSeconds;
 
         topicMap[topicKey].evaluated++;
         topicMap[topicKey].correct++;
@@ -937,13 +942,17 @@ export function deriveAttemptAnalytics(attempt: Attempt, test: Test): DerivedAtt
 
         const actualEarned = resp.earnedMarks !== null ? resp.earnedMarks : -qPenalty;
         earnedMarks = actualEarned;
+        const partialPositive = actualEarned > 0 ? actualEarned : 0;
         penaltyMarks = actualEarned < 0 ? Math.abs(actualEarned) : 0;
+        positiveScore += partialPositive;
         marksLost += penaltyMarks;
         timeOnIncorrectSeconds += activeTimeSeconds;
 
         subjectMap[q.subject].evaluated++;
         subjectMap[q.subject].incorrect++;
+        subjectMap[q.subject].positiveScore += partialPositive;
         subjectMap[q.subject].marksLost += penaltyMarks;
+        subjectMap[q.subject].attemptedActiveTimeSeconds += activeTimeSeconds;
 
         topicMap[topicKey].evaluated++;
         topicMap[topicKey].incorrect++;
@@ -951,6 +960,7 @@ export function deriveAttemptAnalytics(attempt: Attempt, test: Test): DerivedAtt
 
         diffMap[difficulty].evaluated++;
         diffMap[difficulty].incorrect++;
+        diffMap[difficulty].positiveMarks += partialPositive;
         diffMap[difficulty].marksLost += penaltyMarks;
 
         quadrant = activeTimeSeconds <= idealTimeSeconds ? 'wasted' : 'overtime_incorrect';
@@ -1024,7 +1034,7 @@ export function deriveAttemptAnalytics(attempt: Attempt, test: Test): DerivedAtt
       ? Math.max(totalActiveTimeSeconds, Math.round((attempt.endTime - attempt.startTime) / 1000))
       : Math.max(totalActiveTimeSeconds, durationMinutes * 60 - attempt.timeLeftSeconds);
 
-  const avgTimePerAttemptedSeconds = attempted > 0 ? Math.round((timeOnCorrectSeconds + timeOnIncorrectSeconds) / attempted) : 0;
+  const avgTimePerAttemptedSeconds = evaluatedAttempted > 0 ? Math.round((timeOnCorrectSeconds + timeOnIncorrectSeconds) / evaluatedAttempted) : 0;
   const avgTimePerQuestionSeconds = test.questions.length > 0 ? Math.round(totalActiveTimeSeconds / test.questions.length) : 0;
 
   const denomTime = Math.max(1, totalActiveTimeSeconds);
@@ -1051,7 +1061,7 @@ export function deriveAttemptAnalytics(attempt: Attempt, test: Test): DerivedAtt
       maxScore: s.maxScore,
       accuracy: subAcc,
       activeTimeSeconds: s.activeTimeSeconds,
-      avgTimePerAttempted: s.attempted > 0 ? Math.round(s.activeTimeSeconds / s.attempted) : 0,
+      avgTimePerAttempted: s.evaluated > 0 ? Math.round(s.attemptedActiveTimeSeconds / s.evaluated) : 0,
       predictedSubjectPercentile:
         examType === 'jee-main' ? estimateJeeSubjectPercentile(subject, subScore, s.maxScore) : null,
       quadrants: s.quadrants,
@@ -1157,7 +1167,10 @@ export function deriveAttemptAnalytics(attempt: Attempt, test: Test): DerivedAtt
   // Chronological Subject Movement blocks (active-time anchored so paused/hidden gaps never distort durations)
   const subjectMovement: SubjectMovementBlock[] = [];
   if (telemetry.subjectStints.length > 0) {
-    telemetry.subjectStints.forEach((stint, idx) => {
+    const attributedQuestionIds = new Set<string>();
+    const blocksReverse: SubjectMovementBlock[] = [];
+    for (let idx = telemetry.subjectStints.length - 1; idx >= 0; idx--) {
+      const stint = telemetry.subjectStints[idx];
       const startMinute = Math.max(0, Number((stint.activeStartMs / 60000).toFixed(2)));
       const endMinute = Math.max(startMinute, Number((stint.activeEndMs / 60000).toFixed(2)));
       let qAttempted = 0;
@@ -1166,8 +1179,10 @@ export function deriveAttemptAnalytics(attempt: Attempt, test: Test): DerivedAtt
       let netMarks = 0;
 
       stint.questionIds.forEach((qId) => {
+        if (attributedQuestionIds.has(qId)) return;
         const row = rowById.get(qId);
         if (!row) return;
+        attributedQuestionIds.add(qId);
         if (row.isAttempted) {
           qAttempted++;
           if (row.status === 'correct') qCorrect++;
@@ -1177,7 +1192,7 @@ export function deriveAttemptAnalytics(attempt: Attempt, test: Test): DerivedAtt
       });
 
       const activeDurSec = Math.max(0, Math.round(stint.activeDurationMs / 1000));
-      subjectMovement.push({
+      blocksReverse.push({
         order: idx + 1,
         subject: stint.subject,
         startMinute,
@@ -1189,7 +1204,8 @@ export function deriveAttemptAnalytics(attempt: Attempt, test: Test): DerivedAtt
         incorrect: qIncorrect,
         netMarks: Number(netMarks.toFixed(2)),
       });
-    });
+    }
+    subjectMovement.push(...blocksReverse.reverse());
   } else {
     // Fallback for legacy attempts: sequential subject blocks based on activeTimeSeconds
     let cursorMin = 0;
@@ -1309,7 +1325,7 @@ export function simulateScorePotential(
 
   // 1. Avoiding overtime wrong answers recovers their penalty
   const fromPenaltyAvoidance = input.avoidOvertimeWrong
-    ? overtimeWrongRows.reduce((acc, r) => acc + r.penaltyMarks, 0)
+    ? Number(overtimeWrongRows.reduce((acc, r) => acc + r.penaltyMarks, 0).toFixed(2))
     : 0;
 
   // 2. Converting a % of incorrect answers to correct gains (maxMarks + penaltyMarks) each
@@ -1335,14 +1351,19 @@ export function simulateScorePotential(
   const easyCaptured = Math.round((skippedEasyRows.length * input.sweepSkippedEasyPct) / 100);
   const fromEasySweep = Math.round(easyCaptured * avgEasyMarks);
 
-  const marksGain = fromErrorReduction + fromPenaltyAvoidance + fromEasySweep;
-  const projectedScore = Math.min(analytics.maxScore, Number((analytics.totalScore + marksGain).toFixed(2)));
+  const rawGain = fromErrorReduction + fromPenaltyAvoidance + fromEasySweep;
+  const projectedScore = Math.min(analytics.maxScore, Number((analytics.totalScore + rawGain).toFixed(2)));
+  const marksGain = Number((projectedScore - analytics.totalScore).toFixed(2));
 
   const projectedJee =
     analytics.examType === 'jee-main' ? estimateJeePercentile(projectedScore, analytics.maxScore) : null;
+  const projectedAccuracy =
+    input.fixErrorsPct > 0 || input.avoidOvertimeWrong
+      ? Math.min(99, analytics.accuracy + 10)
+      : analytics.accuracy;
   const projectedNonJee =
     analytics.examType !== 'jee-main'
-      ? evaluateNonJeeBenchmark(analytics.examType, projectedScore, analytics.maxScore, Math.min(99, analytics.accuracy + 10))
+      ? evaluateNonJeeBenchmark(analytics.examType, projectedScore, analytics.maxScore, projectedAccuracy)
       : null;
 
   return {

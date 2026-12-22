@@ -182,6 +182,40 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
   const telemetryRef = useRef<TelemetryEvent[]>(resumeAttempt?.telemetryEvents ? [...resumeAttempt.telemetryEvents] : []);
   const dirtyRef = useRef<boolean>(false);
   const hasSubmittedRef = useRef<boolean>(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [draftAnswer, _setDraftAnswer] = useState<string | null>(null);
+  const draftAnswerRef = useRef<string | null>(null);
+  const setDraftAnswer = useCallback((value: string | null) => {
+    draftAnswerRef.current = value;
+    _setDraftAnswer(value);
+  }, []);
+  const flushTimeoutRef = useRef<number | null>(null);
+  const slideSubmitTimeoutRef = useRef<number | null>(null);
+  const slideSubmitResolveRef = useRef<(() => void) | null>(null);
+  const slideSubmitCancelledRef = useRef<boolean>(false);
+  const cancelSlideSubmitTimeout = useCallback(() => {
+    if (slideSubmitTimeoutRef.current !== null) {
+      window.clearTimeout(slideSubmitTimeoutRef.current);
+      slideSubmitTimeoutRef.current = null;
+    }
+    if (slideSubmitResolveRef.current) {
+      const resolve = slideSubmitResolveRef.current;
+      slideSubmitResolveRef.current = null;
+      resolve();
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (flushTimeoutRef.current !== null) {
+        window.clearTimeout(flushTimeoutRef.current);
+        flushTimeoutRef.current = null;
+      }
+      slideSubmitCancelledRef.current = true;
+      cancelSlideSubmitTimeout();
+    };
+  }, [cancelSlideSubmitTimeout]);
+
   const tabSwitchCountRef = useRef<number>(resumeAttempt?.tabSwitchCount || 0);
   const lastViolationRef = useRef<number>(0);
 
@@ -346,6 +380,9 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
     if (resumeAttempt?.deviceId && resumeAttempt.deviceId !== deviceId) {
       const isAlive = resumeAttempt.lastHeartbeatAt && Date.now() - resumeAttempt.lastHeartbeatAt < 20000;
       if (isAlive) {
+        commitActiveQuestionElapsed(Date.now());
+        isPausedRef.current = true;
+        questionEnteredAtRef.current = null;
         setMultiTabConflict(true);
         return;
       }
@@ -354,12 +391,15 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
     localStorage.setItem('jee_active_attempt_id', attemptIdRef.current);
     const onStorage = (e: StorageEvent) => {
       if (e.key === 'jee_active_attempt_id' && e.newValue !== attemptIdRef.current) {
+        commitActiveQuestionElapsed(Date.now());
+        isPausedRef.current = true;
+        questionEnteredAtRef.current = null;
         setMultiTabConflict(true);
       }
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
-  }, [resumeAttempt]);
+  }, [resumeAttempt, commitActiveQuestionElapsed]);
 
   // If resumed immediately, begin active question clock & log session_resume cleanly (StrictMode-safe)
   useEffect(() => {
@@ -608,6 +648,35 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
     setIsExitModalOpen(false);
   }, [pushTelemetry]);
 
+  // Close non-blocking exam modals on Escape
+  useEffect(() => {
+    if (!isSubmitModalOpen && !isExitModalOpen && !isQuestionPaperModalOpen && !isInstructionsModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      if (isExitModalOpen) {
+        handleStayInExam();
+      } else if (isSubmitModalOpen) {
+        slideSubmitCancelledRef.current = true;
+        cancelSlideSubmitTimeout();
+        setIsSubmitModalOpen(false);
+      } else if (isQuestionPaperModalOpen) {
+        setIsQuestionPaperModalOpen(false);
+      } else if (isInstructionsModalOpen) {
+        setIsInstructionsModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    isSubmitModalOpen,
+    isExitModalOpen,
+    isQuestionPaperModalOpen,
+    isInstructionsModalOpen,
+    handleStayInExam,
+    cancelSlideSubmitTimeout,
+  ]);
+
   const handleConfirmPauseAndExit = useCallback(async () => {
     const now = Date.now();
     if (!isPausedRef.current) {
@@ -667,10 +736,13 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
         };
       });
 
+      if (prevQId !== targetQId) {
+        setDraftAnswer(null);
+      }
       setCurrentQuestionId(targetQId);
       currentQuestionIdRef.current = targetQId;
     },
-    [visibleQuestions, commitActiveQuestionElapsed, pushTelemetry, setResponses]
+    [visibleQuestions, commitActiveQuestionElapsed, pushTelemetry, setResponses, setDraftAnswer]
   );
 
   const goToNextQuestion = useCallback(() => {
@@ -694,7 +766,8 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
       const qObj = visibleQuestions.find((q) => q.id === qId);
       const filtered = qObj?.answerType === 'numerical' ? value.replace(/[^0-9.eE+-]/g, '') : value;
 
-      const prevAnswer = responsesRef.current[qId]?.answer || '';
+      const curEntry = responsesRef.current[qId];
+      const prevAnswer = draftAnswerRef.current ?? curEntry?.answer ?? '';
       if (prevAnswer !== filtered) {
         pushTelemetry({
           type: 'answer_select',
@@ -705,6 +778,18 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
         });
       }
 
+      // Preserve committed answer state until Save & Next or Clear Response is clicked
+      if (
+        curEntry &&
+        (curEntry.isAnswered ||
+          curEntry.state === 'ANSWERED' ||
+          curEntry.state === 'ANSWERED_AND_MARKED_FOR_REVIEW')
+      ) {
+        setDraftAnswer(filtered);
+        return;
+      }
+
+      setDraftAnswer(null);
       setResponses((prev) => {
         const cur = prev[qId];
         if (!cur) return prev;
@@ -725,21 +810,24 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
         };
       });
     },
-    [visibleQuestions, pushTelemetry, setResponses]
+    [visibleQuestions, pushTelemetry, setResponses, setDraftAnswer]
   );
 
   const handleSaveAndNext = useCallback(() => {
     const qId = currentQuestionIdRef.current;
     if (!qId) return;
     const cur = responsesRef.current[qId];
-    const hasAnswer = Boolean(cur && cur.answer.trim() !== '');
+    const pendingDraft = draftAnswerRef.current;
+    const effectiveAnswer = pendingDraft !== null ? pendingDraft : cur?.answer || '';
+    const hasAnswer = effectiveAnswer.trim() !== '';
+    const changed = Boolean(cur && cur.answer.trim() !== '' && hasAnswer && cur.answer !== effectiveAnswer);
 
     if (hasAnswer) {
       pushTelemetry({
         type: 'answer_save',
         questionId: qId,
         subject: activeSubjectRef.current,
-        value: cur.answer,
+        value: effectiveAnswer,
       });
     }
 
@@ -750,6 +838,8 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
         ...prev,
         [qId]: {
           ...entry,
+          answer: effectiveAnswer,
+          answerChangeCount: (entry.answerChangeCount || 0) + (changed ? 1 : 0),
           isAnswered: hasAnswer,
           isMarkedForReview: false,
           state: hasAnswer ? 'ANSWERED' : 'NOT_ANSWERED',
@@ -757,22 +847,32 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
       };
     });
 
+    setDraftAnswer(null);
     goToNextQuestion();
     // Flush silently on save for rock-solid refresh durability
-    setTimeout(() => flushToStorage(false), 30);
-  }, [pushTelemetry, setResponses, goToNextQuestion, flushToStorage]);
+    if (flushTimeoutRef.current !== null) {
+      window.clearTimeout(flushTimeoutRef.current);
+    }
+    flushTimeoutRef.current = window.setTimeout(() => {
+      flushTimeoutRef.current = null;
+      void flushToStorage(false);
+    }, 30);
+  }, [pushTelemetry, setResponses, setDraftAnswer, goToNextQuestion, flushToStorage]);
 
   const handleMarkForReviewAndNext = useCallback(() => {
     const qId = currentQuestionIdRef.current;
     if (!qId) return;
     const cur = responsesRef.current[qId];
-    const hasAnswer = Boolean(cur && cur.answer.trim() !== '');
+    const pendingDraft = draftAnswerRef.current;
+    const effectiveAnswer = pendingDraft !== null ? pendingDraft : cur?.answer || '';
+    const hasAnswer = effectiveAnswer.trim() !== '';
+    const changed = Boolean(cur && cur.answer.trim() !== '' && hasAnswer && cur.answer !== effectiveAnswer);
 
     pushTelemetry({
       type: 'mark_review',
       questionId: qId,
       subject: activeSubjectRef.current,
-      value: cur?.answer || '',
+      value: effectiveAnswer,
     });
 
     setResponses((prev) => {
@@ -782,6 +882,8 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
         ...prev,
         [qId]: {
           ...entry,
+          answer: effectiveAnswer,
+          answerChangeCount: (entry.answerChangeCount || 0) + (changed ? 1 : 0),
           isAnswered: hasAnswer,
           isMarkedForReview: true,
           state: hasAnswer ? 'ANSWERED_AND_MARKED_FOR_REVIEW' : 'MARKED_FOR_REVIEW',
@@ -789,14 +891,21 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
       };
     });
 
+    setDraftAnswer(null);
     goToNextQuestion();
-    setTimeout(() => flushToStorage(false), 30);
-  }, [pushTelemetry, setResponses, goToNextQuestion, flushToStorage]);
+    if (flushTimeoutRef.current !== null) {
+      window.clearTimeout(flushTimeoutRef.current);
+    }
+    flushTimeoutRef.current = window.setTimeout(() => {
+      flushTimeoutRef.current = null;
+      void flushToStorage(false);
+    }, 30);
+  }, [pushTelemetry, setResponses, setDraftAnswer, goToNextQuestion, flushToStorage]);
 
   const handleClearResponse = useCallback(() => {
     const qId = currentQuestionIdRef.current;
     if (!qId) return;
-    const prevVal = responsesRef.current[qId]?.answer || '';
+    const prevVal = draftAnswerRef.current ?? responsesRef.current[qId]?.answer ?? '';
 
     pushTelemetry({
       type: 'answer_clear',
@@ -805,6 +914,7 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
       previousValue: prevVal,
     });
 
+    setDraftAnswer(null);
     setResponses((prev) => {
       const entry = prev[qId];
       if (!entry) return prev;
@@ -819,7 +929,7 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
         },
       };
     });
-  }, [pushTelemetry, setResponses]);
+  }, [pushTelemetry, setResponses, setDraftAnswer]);
 
   const gradeAttempt = useCallback(
     (finalResponses: Record<string, QuestionResponse>): Record<string, QuestionResponse> => {
@@ -868,6 +978,7 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
   const executeSubmission = useCallback(() => {
     if (hasSubmittedRef.current) return;
     hasSubmittedRef.current = true;
+    setSubmitError(null);
 
     const now = Date.now();
     commitActiveQuestionElapsed(now);
@@ -877,7 +988,16 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
     const finalized: Record<string, QuestionResponse> = buildMergedResponses();
     if (activeQId && finalized[activeQId]) {
       const activeResp = { ...finalized[activeQId] };
-      if (activeResp.answer.trim() !== '' && !activeResp.isAnswered) {
+      const pendingDraft = draftAnswerRef.current;
+      if (pendingDraft !== null && pendingDraft.trim() !== '') {
+        const changed = activeResp.answer.trim() !== '' && activeResp.answer !== pendingDraft;
+        activeResp.answer = pendingDraft;
+        activeResp.answerChangeCount = (activeResp.answerChangeCount || 0) + (changed ? 1 : 0);
+        activeResp.isAnswered = true;
+        activeResp.state = activeResp.isMarkedForReview ? 'ANSWERED_AND_MARKED_FOR_REVIEW' : 'ANSWERED';
+        finalized[activeQId] = activeResp;
+        pushTelemetry({ type: 'answer_save', questionId: activeQId, subject: activeSubjectRef.current, value: activeResp.answer }, now);
+      } else if (activeResp.answer.trim() !== '' && !activeResp.isAnswered) {
         activeResp.isAnswered = true;
         activeResp.state = activeResp.isMarkedForReview ? 'ANSWERED_AND_MARKED_FOR_REVIEW' : 'ANSWERED';
         finalized[activeQId] = activeResp;
@@ -919,7 +1039,12 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
       })
       .catch((err) => {
         console.error('Final attempt save failed:', err);
-        onExamSubmitted(finalAttempt);
+        hasSubmittedRef.current = false;
+        setSubmitError(
+          err instanceof Error
+            ? `Failed to save your submission: ${err.message}. Your exam remains open—please try submitting again.`
+            : 'Failed to save your submission. Your exam remains open—please try submitting again.'
+        );
       });
   }, [commitActiveQuestionElapsed, buildMergedResponses, pushTelemetry, gradeAttempt, test.id, test.name, candidateName, markingScheme, examConfig, onExamSubmitted]);
 
@@ -1070,6 +1195,12 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
             size="sm"
             material="tinted"
             onClick={() => {
+              const now = Date.now();
+              const resumedDeadline = now + Math.max(1, timeLeftRef.current) * 1000;
+              examEndTimestampRef.current = resumedDeadline;
+              setExamEndTimestamp(resumedDeadline);
+              isPausedRef.current = false;
+              questionEnteredAtRef.current = now;
               localStorage.setItem('jee_active_attempt_id', attemptIdRef.current);
               setMultiTabConflict(false);
             }}
@@ -1151,6 +1282,23 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
           </GlassButtonGroup>
         </div>
       </div>
+
+      {submitError && (
+        <div
+          role="alert"
+          className="bg-red-50 border-b border-red-200 px-4 py-2 text-xs text-red-800 flex items-center justify-between gap-3 shrink-0"
+        >
+          <span className="font-medium">{submitError}</span>
+          <button
+            type="button"
+            onClick={() => setSubmitError(null)}
+            aria-label="Dismiss submission error"
+            className="text-red-700 hover:text-red-900 p-0.5 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {/* Main Split Workspace */}
       <div className="flex-1 flex min-h-0 relative">
@@ -1300,7 +1448,8 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
                   {currentQuestion.answerType === 'mcq' && (
                     <div className="space-y-2.5" role="radiogroup" aria-label="Answer options">
                       {currentQuestion.options.map((opt, idx) => {
-                        const isSelected = responses[currentQuestion.id]?.answer === opt.id;
+                        const displayedAnswer = draftAnswer !== null ? draftAnswer : responses[currentQuestion.id]?.answer || '';
+                        const isSelected = displayedAnswer === opt.id;
                         return (
                           <label
                             key={opt.id}
@@ -1344,7 +1493,7 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
                         id="numerical-answer-input"
                         type="text"
                         inputMode="decimal"
-                        value={responses[currentQuestion.id]?.answer || ''}
+                        value={draftAnswer !== null ? draftAnswer : responses[currentQuestion.id]?.answer || ''}
                         onChange={(e) => handleAnswerChange(e.target.value)}
                         placeholder="e.g. 9, -12, 3.14, or 1.5e-3"
                         className="w-full font-mono text-base px-4 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white text-slate-900 font-bold outline-none"
@@ -1362,7 +1511,7 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
                       </label>
                       <textarea
                         id="subjective-answer-input"
-                        value={responses[currentQuestion.id]?.answer || ''}
+                        value={draftAnswer !== null ? draftAnswer : responses[currentQuestion.id]?.answer || ''}
                         onChange={(e) => handleAnswerChange(e.target.value)}
                         placeholder="Write your derivation or final solution..."
                         className="w-full text-sm p-4 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 bg-white text-slate-900 outline-none h-40 resize-y"
@@ -1517,7 +1666,12 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
 
       {/* Submit Confirmation Modal */}
       {isSubmitModalOpen && (
-        <div className="fixed inset-0 bg-black/45 backdrop-blur-sm flex items-center justify-center z-50 p-4" role="dialog" aria-modal="true">
+        <div
+          className="fixed inset-0 bg-black/45 backdrop-blur-sm flex items-center justify-center z-50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirm examination submission"
+        >
           <div className="bg-white/95 rounded-2xl border border-white/80 shadow-2xl max-w-xl w-full p-6 space-y-4 text-slate-900 view-smooth-enter">
             <h3 className="text-base font-bold flex items-center gap-2">
               <CheckCircle className="w-5 h-5 text-emerald-600" />
@@ -1566,7 +1720,16 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
                   pendingLabel="Grading…"
                   successLabel="Submitted"
                   onConfirm={async () => {
-                    await new Promise((resolve) => window.setTimeout(resolve, 160));
+                    slideSubmitCancelledRef.current = false;
+                    await new Promise<void>((resolve) => {
+                      slideSubmitResolveRef.current = resolve;
+                      slideSubmitTimeoutRef.current = window.setTimeout(() => {
+                        slideSubmitTimeoutRef.current = null;
+                        slideSubmitResolveRef.current = null;
+                        resolve();
+                      }, 160);
+                    });
+                    if (slideSubmitCancelledRef.current) return;
                     setIsSubmitModalOpen(false);
                     executeSubmission();
                   }}
@@ -1578,7 +1741,11 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
                 <GlassButton
                   size="sm"
                   material="tinted"
-                  onClick={() => setIsSubmitModalOpen(false)}
+                  onClick={() => {
+                    slideSubmitCancelledRef.current = true;
+                    cancelSlideSubmitTimeout();
+                    setIsSubmitModalOpen(false);
+                  }}
                   className="bg-slate-200/90 text-slate-800"
                 >
                   Return to Exam
@@ -1603,7 +1770,12 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
 
       {/* Custom Iframe-Safe Pause & Exit Modal (replaces window.confirm) */}
       {isExitModalOpen && (
-        <div className="fixed inset-0 bg-black/45 backdrop-blur-sm flex items-center justify-center z-50 p-4" role="dialog" aria-modal="true">
+        <div
+          className="fixed inset-0 bg-black/45 backdrop-blur-sm flex items-center justify-center z-50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Pause exam and exit"
+        >
           <div className="bg-white/95 rounded-2xl border border-white/80 shadow-2xl max-w-md w-full p-6 space-y-4 text-slate-900 view-smooth-enter">
             <h3 className="text-base font-bold">Pause Exam and Exit?</h3>
             <p className="text-xs text-slate-600 leading-relaxed">
@@ -1633,7 +1805,12 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
 
       {/* Full Question Paper Modal */}
       {isQuestionPaperModalOpen && (
-        <div className="fixed inset-0 bg-black/45 backdrop-blur-sm flex items-center justify-center z-50 p-4" role="dialog" aria-modal="true">
+        <div
+          className="fixed inset-0 bg-black/45 backdrop-blur-sm flex items-center justify-center z-50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Question paper"
+        >
           <div className="bg-white/95 rounded-2xl border border-white/80 shadow-2xl max-w-4xl w-full max-h-[85vh] flex flex-col text-slate-900 view-smooth-enter">
             <div className="px-5 py-3 bg-slate-900 text-white flex justify-between items-center rounded-t-xl">
               <h3 className="text-sm font-bold">Question Paper — {test.name}</h3>
@@ -1692,7 +1869,12 @@ export const CbtExamEngine: React.FC<CbtExamEngineProps> = ({
 
       {/* Instructions Reference Modal */}
       {isInstructionsModalOpen && (
-        <div className="fixed inset-0 bg-black/45 backdrop-blur-sm flex items-center justify-center z-50 p-4" role="dialog" aria-modal="true">
+        <div
+          className="fixed inset-0 bg-black/45 backdrop-blur-sm flex items-center justify-center z-50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Exam rules and marking instructions"
+        >
           <div className="bg-white/95 rounded-2xl border border-white/80 shadow-2xl max-w-2xl w-full p-6 space-y-4 text-slate-900 view-smooth-enter">
             <div className="flex justify-between items-center border-b border-slate-200 pb-3">
               <h3 className="text-sm font-bold">{examConfig.examLabel} Rules & Marking</h3>

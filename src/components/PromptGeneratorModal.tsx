@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Copy, FileCode2 } from 'lucide-react';
 import { ExamPreset } from '../types';
 import { EXAM_PRESETS } from '../data/jeeAtlasData';
@@ -42,15 +42,28 @@ export const PromptGeneratorModal: React.FC<PromptGeneratorModalProps> = ({
   const [includeDifficultyTags, setIncludeDifficultyTags] = useState(true);
   const [includeSolutions, setIncludeSolutions] = useState(true);
   const [includeBonusSection, setIncludeBonusSection] = useState(defaultPreset === 'bitsat');
-  const [customDuration, setCustomDuration] = useState(180);
+  const [customDuration, setCustomDuration] = useState('180');
   const [customMcqPos, setCustomMcqPos] = useState(4);
   const [customMcqNeg, setCustomMcqNeg] = useState(-1);
   const [copied, setCopied] = useState(false);
+  const copyTimeoutRef = useRef<number | null>(null);
+
+  const clearCopyTimeout = () => {
+    if (copyTimeoutRef.current !== null) {
+      window.clearTimeout(copyTimeoutRef.current);
+      copyTimeoutRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => clearCopyTimeout();
+  }, []);
 
   useEffect(() => {
     if (isOpen) {
       setExamPreset(defaultPreset);
       setIncludeBonusSection(defaultPreset === 'bitsat');
+      clearCopyTimeout();
       setCopied(false);
     }
   }, [isOpen, defaultPreset]);
@@ -58,19 +71,20 @@ export const PromptGeneratorModal: React.FC<PromptGeneratorModalProps> = ({
   const checkboxColor = appearance === 'dark' ? '#0A84FF' : '#0071EC';
   const bonusColor = appearance === 'dark' ? '#30D158' : '#248A3D';
 
-  const promptText = useMemo(
-    () =>
-      buildPdfToLatexPrompt({
-        examPreset,
-        paperTitleHint: paperTitleHint.trim(),
-        includeDifficultyTags,
-        includeSolutions,
-        includeBonusSection: examPreset === 'bitsat' ? true : includeBonusSection,
-        customDurationMinutes: customDuration,
-        customMcqPos,
-        customMcqNeg,
-      }),
-    [
+  const promptText = useMemo(() => {
+    const parsedDuration = Number(customDuration);
+    const effectiveDuration = Number.isFinite(parsedDuration) ? Math.max(10, parsedDuration) : 180;
+    return buildPdfToLatexPrompt({
+      examPreset,
+      paperTitleHint: paperTitleHint.trim(),
+      includeDifficultyTags,
+      includeSolutions,
+      includeBonusSection: examPreset === 'bitsat' ? true : includeBonusSection,
+      customDurationMinutes: effectiveDuration,
+      customMcqPos,
+      customMcqNeg,
+    });
+  }, [
       examPreset,
       paperTitleHint,
       includeDifficultyTags,
@@ -79,23 +93,33 @@ export const PromptGeneratorModal: React.FC<PromptGeneratorModalProps> = ({
       customDuration,
       customMcqPos,
       customMcqNeg,
-    ]
-  );
+    ]);
+
+  const showCopiedFeedback = () => {
+    setCopied(true);
+    clearCopyTimeout();
+    copyTimeoutRef.current = window.setTimeout(() => {
+      copyTimeoutRef.current = null;
+      setCopied(false);
+    }, 2400);
+  };
 
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(promptText);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2400);
+      showCopiedFeedback();
     } catch {
       const ta = document.createElement('textarea');
       ta.value = promptText;
       document.body.appendChild(ta);
       ta.select();
-      document.execCommand('copy');
-      document.body.removeChild(ta);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2400);
+      try {
+        if (document.execCommand('copy')) {
+          showCopiedFeedback();
+        }
+      } finally {
+        document.body.removeChild(ta);
+      }
     }
   };
 
@@ -204,7 +228,11 @@ export const PromptGeneratorModal: React.FC<PromptGeneratorModalProps> = ({
                 <input
                   type="number"
                   value={customDuration}
-                  onChange={(e) => setCustomDuration(Math.max(10, Number(e.target.value)))}
+                  onChange={(e) => setCustomDuration(e.target.value)}
+                  onBlur={() => {
+                    const n = Number(customDuration);
+                    setCustomDuration(String(Number.isFinite(n) ? Math.max(10, n) : 180));
+                  }}
                   className="w-full px-2.5 py-1.5 text-xs font-mono rounded-lg bg-[var(--bg-inset)] border border-[var(--separator)]/55 text-[var(--label)] focus:border-[var(--accent)] outline-none"
                 />
               </div>

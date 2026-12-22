@@ -154,6 +154,16 @@ export function applySaveAndNext(
   draftAnswer: string
 ): UgeeStepTransition {
   const currentQ = sectionQuestions[currentIndex];
+  if (!currentQ) {
+    return {
+      responses,
+      nextIndex: 0,
+      nextDraftAnswer: '',
+      committedChanged: false,
+      previousCommitted: '',
+      newCommitted: '',
+    };
+  }
   const prevResp = responses[currentQ.id] || createEmptyResponse(currentQ.id);
   const trimmed = draftAnswer.trim();
 
@@ -200,6 +210,16 @@ export function applyMarkForReviewAndNext(
   draftAnswer: string
 ): UgeeStepTransition {
   const currentQ = sectionQuestions[currentIndex];
+  if (!currentQ) {
+    return {
+      responses,
+      nextIndex: 0,
+      nextDraftAnswer: '',
+      committedChanged: false,
+      previousCommitted: '',
+      newCommitted: '',
+    };
+  }
   const prevResp = responses[currentQ.id] || createEmptyResponse(currentQ.id);
   const trimmed = draftAnswer.trim();
 
@@ -420,6 +440,7 @@ export function applyVirtualNumpadKey(current: string, key: VirtualNumpadKey): s
 }
 
 export function formatMmSs(totalSeconds: number): string {
+  if (!Number.isFinite(totalSeconds)) return '00:00';
   const clamped = Math.max(0, Math.floor(totalSeconds));
   const mins = Math.floor(clamped / 60);
   const secs = clamped % 60;

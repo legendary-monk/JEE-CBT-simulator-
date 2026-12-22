@@ -1,13 +1,57 @@
-import React, { createContext, useContext, useEffect } from 'react';
+import React, { createContext, useContext, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
+
+const openDialogStack: symbol[] = [];
+let savedBodyOverflow: string | null = null;
+let bodyOverflowLocked = false;
+
+function pushDialog(id: symbol) {
+  if (!openDialogStack.includes(id)) {
+    if (openDialogStack.length === 0 && typeof document !== 'undefined') {
+      savedBodyOverflow = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+      bodyOverflowLocked = true;
+    }
+    openDialogStack.push(id);
+  }
+}
+
+function popDialog(id: symbol) {
+  const idx = openDialogStack.indexOf(id);
+  if (idx !== -1) {
+    openDialogStack.splice(idx, 1);
+  }
+  if (openDialogStack.length === 0 && bodyOverflowLocked && typeof document !== 'undefined') {
+    document.body.style.overflow = savedBodyOverflow ?? '';
+    savedBodyOverflow = null;
+    bodyOverflowLocked = false;
+  }
+}
+
+function isTopDialog(id: symbol): boolean {
+  return openDialogStack.length > 0 && openDialogStack[openDialogStack.length - 1] === id;
+}
+
+const FOCUSABLE_SELECTOR = [
+  'a[href]',
+  'button:not([disabled])',
+  'input:not([disabled]):not([type="hidden"])',
+  'select:not([disabled])',
+  'textarea:not([disabled])',
+  '[tabindex]:not([tabindex="-1"])',
+].join(', ');
 
 interface DialogContextValue {
   open: boolean;
   onOpenChange?: (open: boolean) => void;
   alert?: boolean;
+  contentRef: React.RefObject<HTMLDivElement | null>;
 }
 
-const DialogContext = createContext<DialogContextValue>({ open: false });
+const DialogContext = createContext<DialogContextValue>({
+  open: false,
+  contentRef: { current: null },
+});
 
 export const GlassDialog: React.FC<{
   open: boolean;
@@ -15,17 +59,86 @@ export const GlassDialog: React.FC<{
   alert?: boolean;
   children: React.ReactNode;
 }> = ({ open, onOpenChange, alert = false, children }) => {
+  const dialogIdRef = useRef<symbol | null>(null);
+  if (!dialogIdRef.current) {
+    dialogIdRef.current = Symbol('glass-dialog');
+  }
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  const onOpenChangeRef = useRef(onOpenChange);
+  onOpenChangeRef.current = onOpenChange;
+  const alertRef = useRef(alert);
+  alertRef.current = alert;
+
   useEffect(() => {
     if (!open) return;
+    const dialogId = dialogIdRef.current!;
+    const previouslyFocused = document.activeElement as HTMLElement | null;
+
+    pushDialog(dialogId);
+
+    const rafId = window.requestAnimationFrame(() => {
+      const container = contentRef.current;
+      if (!container || !isTopDialog(dialogId)) return;
+      if (container.contains(document.activeElement)) return;
+      const focusables = Array.from(
+        container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
+      ).filter((el) => el.offsetParent !== null);
+      (focusables[0] || container).focus();
+    });
+
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !alert) onOpenChange?.(false);
+      if (!isTopDialog(dialogId)) return;
+      if (e.key === 'Escape' && !alertRef.current) {
+        onOpenChangeRef.current?.(false);
+        return;
+      }
+      if (e.key === 'Tab') {
+        const container = contentRef.current;
+        if (!container) return;
+        const focusables = Array.from(
+          container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
+        ).filter((el) => el.offsetParent !== null || el === document.activeElement);
+        if (focusables.length === 0) {
+          e.preventDefault();
+          container.focus();
+          return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement as HTMLElement | null;
+        if (e.shiftKey) {
+          if (!active || !container.contains(active) || active === first) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else {
+          if (!active || !container.contains(active) || active === last) {
+            e.preventDefault();
+            first.focus();
+          }
+        }
+      }
     };
+
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onOpenChange, alert]);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.removeEventListener('keydown', onKey);
+      const wasTop = isTopDialog(dialogId);
+      popDialog(dialogId);
+      if (
+        wasTop &&
+        previouslyFocused &&
+        previouslyFocused.isConnected &&
+        typeof previouslyFocused.focus === 'function'
+      ) {
+        previouslyFocused.focus();
+      }
+    };
+  }, [open]);
 
   return (
-    <DialogContext.Provider value={{ open, onOpenChange, alert }}>
+    <DialogContext.Provider value={{ open, onOpenChange, alert, contentRef }}>
       {children}
     </DialogContext.Provider>
   );
@@ -34,9 +147,10 @@ export const GlassDialog: React.FC<{
 export const GlassDialogContent: React.FC<React.HTMLAttributes<HTMLDivElement>> = ({
   children,
   className = '',
+  tabIndex = -1,
   ...rest
 }) => {
-  const { open, onOpenChange, alert } = useContext(DialogContext);
+  const { open, onOpenChange, alert, contentRef } = useContext(DialogContext);
   if (!open) return null;
 
   return createPortal(
@@ -47,9 +161,11 @@ export const GlassDialogContent: React.FC<React.HTMLAttributes<HTMLDivElement>> 
       }}
     >
       <div
+        ref={contentRef}
         role={alert ? 'alertdialog' : 'dialog'}
         aria-modal="true"
-        className={`opt-glass-dialog relative flex flex-col w-full max-w-md rounded-[22px] p-6 text-[var(--label)] ${className}`}
+        tabIndex={tabIndex}
+        className={`opt-glass-dialog relative flex flex-col w-full max-w-md rounded-[22px] p-6 text-[var(--label)] outline-none ${className}`}
         {...rest}
       >
         {children}

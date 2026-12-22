@@ -29,6 +29,7 @@ interface AttemptAnalysisViewProps {
 const QUADRANT_META: {
   key: AttemptQuadrant;
   title: string;
+  legendLabel: string;
   subtitle: string;
   color: string;
   icon: React.ComponentType<{ className?: string }>;
@@ -36,6 +37,7 @@ const QUADRANT_META: {
   {
     key: 'perfect',
     title: 'Perfect Attempts',
+    legendLabel: 'Perfect',
     subtitle: 'Correct within ideal time',
     color: 'text-[var(--green)]',
     icon: CheckCircle2,
@@ -43,6 +45,7 @@ const QUADRANT_META: {
   {
     key: 'overtime_correct',
     title: 'Overtime Correct',
+    legendLabel: 'Overtime Correct',
     subtitle: 'Correct, exceeded ideal time',
     color: 'text-[var(--accent-text)]',
     icon: Clock,
@@ -50,6 +53,7 @@ const QUADRANT_META: {
   {
     key: 'wasted',
     title: 'Wasted (Rushed)',
+    legendLabel: 'Wasted',
     subtitle: 'Incorrect within ideal time',
     color: 'text-[var(--orange)]',
     icon: XCircle,
@@ -57,6 +61,7 @@ const QUADRANT_META: {
   {
     key: 'overtime_incorrect',
     title: 'Overtime Wrong',
+    legendLabel: 'Overtime Wrong',
     subtitle: 'Time trap: stuck & wrong',
     color: 'text-[var(--red)]',
     icon: AlertTriangle,
@@ -64,6 +69,7 @@ const QUADRANT_META: {
   {
     key: 'confused',
     title: 'Confused (Sunk)',
+    legendLabel: 'Confused',
     subtitle: 'Skipped after ≥30s spent',
     color: 'text-[var(--purple)]',
     icon: HelpCircle,
@@ -89,9 +95,26 @@ export const AttemptAnalysisView: React.FC<AttemptAnalysisViewProps> = ({ analyt
   const gridStroke = isDark ? 'rgba(235, 235, 245, 0.12)' : 'rgba(60, 60, 67, 0.14)';
   const axisTick = isDark ? 'rgba(235, 235, 245, 0.72)' : 'rgba(60, 60, 67, 0.78)';
 
+  const pendingColor = isDark ? '#64d2ff' : '#0071a4';
+  const hasPending = useMemo(
+    () => analytics.questions.some((q) => q.status === 'pending'),
+    [analytics.questions]
+  );
+
   const scatterData = useMemo(() => {
     return analytics.questions.map((q) => {
-      const yVal = q.status === 'correct' ? 3 : q.status === 'incorrect' ? 2 : 1;
+      const yVal =
+        q.status === 'correct'
+          ? hasPending
+            ? 4
+            : 3
+          : q.status === 'incorrect'
+            ? hasPending
+              ? 3
+              : 2
+            : q.status === 'pending'
+              ? 2
+              : 1;
       return {
         x: q.activeTimeSeconds,
         y: yVal + ((q.questionNumber % 5) - 2) * 0.08,
@@ -105,7 +128,7 @@ export const AttemptAnalysisView: React.FC<AttemptAnalysisViewProps> = ({ analyt
         marks: q.earnedMarks,
       };
     });
-  }, [analytics.questions]);
+  }, [analytics.questions, hasPending]);
 
   const isJee = analytics.examType === 'jee-main';
 
@@ -171,9 +194,25 @@ export const AttemptAnalysisView: React.FC<AttemptAnalysisViewProps> = ({ analyt
                   className="w-2.5 h-2.5 rounded-full"
                   style={{ backgroundColor: quadrantColors[m.key] }}
                 />
-                {m.title.split(' ')[0]}
+                {m.legendLabel}
               </span>
             ))}
+            <span className="flex items-center gap-1.5">
+              <span
+                className="w-2.5 h-2.5 rounded-full"
+                style={{ backgroundColor: quadrantColors.skipped_fast }}
+              />
+              Skipped Fast
+            </span>
+            {hasPending && (
+              <span className="flex items-center gap-1.5">
+                <span
+                  className="w-2.5 h-2.5 rounded-full"
+                  style={{ backgroundColor: pendingColor }}
+                />
+                Pending Review
+              </span>
+            )}
           </div>
         </div>
 
@@ -193,9 +232,23 @@ export const AttemptAnalysisView: React.FC<AttemptAnalysisViewProps> = ({ analyt
               <YAxis
                 type="number"
                 dataKey="y"
-                domain={[0.5, 3.5]}
-                ticks={[1, 2, 3]}
-                tickFormatter={(v) => (v === 3 ? 'Correct' : v === 2 ? 'Wrong' : 'Skipped')}
+                domain={[0.5, hasPending ? 4.5 : 3.5]}
+                ticks={hasPending ? [1, 2, 3, 4] : [1, 2, 3]}
+                tickFormatter={(v) =>
+                  hasPending
+                    ? v === 4
+                      ? 'Correct'
+                      : v === 3
+                        ? 'Wrong'
+                        : v === 2
+                          ? 'Pending'
+                          : 'Skipped'
+                    : v === 3
+                      ? 'Correct'
+                      : v === 2
+                        ? 'Wrong'
+                        : 'Skipped'
+                }
                 stroke={gridStroke}
                 tick={{ fill: axisTick, fontSize: 12 }}
                 width={66}
@@ -229,7 +282,10 @@ export const AttemptAnalysisView: React.FC<AttemptAnalysisViewProps> = ({ analyt
               />
               <Scatter data={scatterData} isAnimationActive={false}>
                 {scatterData.map((entry, idx) => (
-                  <Cell key={`cell-${idx}`} fill={quadrantColors[entry.quadrant]} />
+                  <Cell
+                    key={`cell-${idx}`}
+                    fill={entry.status === 'pending' ? pendingColor : quadrantColors[entry.quadrant]}
+                  />
                 ))}
               </Scatter>
             </ScatterChart>

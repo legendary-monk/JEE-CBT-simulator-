@@ -32,11 +32,11 @@ export function parseScientificNumber(raw: string | number | null | undefined): 
     return direct;
   }
 
-  const timesPattern = /^([+-]?\d+(?:\.\d+)?)\s*(?:\\times|\*|x|X)\s*10(?:\^|\*\*|\^\{)?([+-]?\d+)\}?$/i;
+  const timesPattern = /^([+-]?\d+(?:\.\d+)?)\s*(?:\\times|\*|x|X)\s*10(?:\^\{([+-]?\d+)\}|(?:\^|\*\*)([+-]?\d+))$/i;
   const match = cleanStr.match(timesPattern);
   if (match) {
     const mantissa = parseFloat(match[1]);
-    const exponent = parseFloat(match[2]);
+    const exponent = parseFloat(match[2] ?? match[3]);
     if (!Number.isNaN(mantissa) && !Number.isNaN(exponent)) {
       return mantissa * Math.pow(10, exponent);
     }
@@ -225,9 +225,20 @@ function validateLatexMathSyntax(text: string): string[] {
     }
   };
 
+  const findUnescaped = (needle: string, fromIndex: number): number => {
+    let pos = fromIndex;
+    while (pos < len) {
+      const idx = text.indexOf(needle, pos);
+      if (idx === -1) return -1;
+      if (!isEscaped(idx, text)) return idx;
+      pos = idx + 1;
+    }
+    return -1;
+  };
+
   while (i < len) {
     if (text.startsWith('\\[', i) && !isEscaped(i, text)) {
-      const end = text.indexOf('\\]', i + 2);
+      const end = findUnescaped('\\]', i + 2);
       if (end === -1) {
         mathErrors.push('Unclosed display math delimiter \\[ ... \\]');
         break;
@@ -237,7 +248,7 @@ function validateLatexMathSyntax(text: string): string[] {
       continue;
     }
     if (text.startsWith('$$', i) && !isEscaped(i, text)) {
-      const end = text.indexOf('$$', i + 2);
+      const end = findUnescaped('$$', i + 2);
       if (end === -1) {
         mathErrors.push('Unclosed display math delimiter $$ ... $$');
         break;
@@ -247,7 +258,7 @@ function validateLatexMathSyntax(text: string): string[] {
       continue;
     }
     if (text.startsWith('\\(', i) && !isEscaped(i, text)) {
-      const end = text.indexOf('\\)', i + 2);
+      const end = findUnescaped('\\)', i + 2);
       if (end === -1) {
         mathErrors.push('Unclosed inline math delimiter \\( ... \\)');
         break;
@@ -755,20 +766,20 @@ function parseSingleQuestion(
     // Detect pattern:
     // Pattern A (Inline correctoption): e.g. 3 \option{} + 1 \correctoption{...} -> 4 options total
     // Pattern B (Separate answer key): e.g. 4 \option{} + 1 \correctoption{B} or \correctoption{exact text match}
+    const lastOptionStart = plainOptions.length > 0 ? plainOptions[plainOptions.length - 1].start : -1;
     const separateKeyMatch =
       plainOptions.length >= 2 &&
       correctCmds.length === 1 &&
       (() => {
         const keyText = correctCmds[0].content.trim();
         const isLetterKey = /^[a-dA-D]$/.test(keyText) || /^[1-4]$/.test(keyText);
+        const isAfterAllOptions = correctCmds[0].start > lastOptionStart;
         const matchesPlainOption = plainOptions.some(
-          (o) => o.content.trim().toLowerCase() === keyText.toLowerCase()
+          (o) => o.content.trim() === keyText
         );
-        // Only treat letter key A-D as pointer if no plain option is literally just "A" or if there are already 4 plain options
-        if (matchesPlainOption) return true;
-        if (isLetterKey && plainOptions.length >= 4) return true;
-        if (isLetterKey && plainOptions.every((o) => o.content.trim().length > 1)) return true;
-        return false;
+        // Only treat positional letter/digit keys as pointers when there are >= 4 plain options and the key appears after them
+        if (isLetterKey) return plainOptions.length >= 4 && isAfterAllOptions;
+        return matchesPlainOption;
       })();
 
     if (separateKeyMatch) {
@@ -814,7 +825,7 @@ function parseSingleQuestion(
       for (const cmd of optionCmds) {
         const text = cmd.content.trim();
         const isCorrect = cmd.name === 'correctoption';
-        const existing = merged.find((m) => m.text.toLowerCase() === text.toLowerCase());
+        const existing = merged.find((m) => m.text === text);
         if (existing) {
           if (isCorrect) existing.isCorrect = true;
         } else {
@@ -909,10 +920,22 @@ function parseSingleQuestion(
 
     const rawTol = getFirst('tolerance');
     if (rawTol) {
-      const cleanedTol = rawTol.replace(/[±+]/g, '').trim();
+      const cleanedTol = rawTol
+        .trim()
+        .replace(/^\$+|\$+$/g, '')
+        .trim()
+        .replace(/^(?:\\pm(?![a-zA-Z])|[±+])\s*/, '')
+        .trim();
       const parsedTol = parseScientificNumber(cleanedTol);
       if (!Number.isNaN(parsedTol)) {
         tolerance = Math.abs(parsedTol);
+      } else {
+        issues.push({
+          severity: 'warning',
+          questionId: id,
+          line: startLine,
+          message: `Numerical question ${id} has invalid \\tolerance{${rawTol}}. Ignored tolerance value.`,
+        });
       }
     }
   } else if (answerType === 'subjective') {

@@ -195,8 +195,8 @@ export function buildCrossAttemptTrajectory(
       activeTimeSeconds: derived.totalActiveTimeSeconds,
       unattemptedTimePct: derived.timeBudgetPct.unattempted,
       samePaperScoreDelta: prevPoint ? derived.totalScore - prevPoint.totalScore : null,
-      samePaperScorePctDelta: prevPoint ? round1(derived.scorePercentage - prevPoint.scorePct) : null,
-      samePaperAccuracyDelta: prevPoint ? round1(derived.accuracy - prevPoint.accuracy) : null,
+      samePaperScorePctDelta: prevPoint ? round1(round1(derived.scorePercentage) - prevPoint.scorePct) : null,
+      samePaperAccuracyDelta: prevPoint ? round1(round1(derived.accuracy) - prevPoint.accuracy) : null,
       samePaperTimeDeltaSeconds: prevPoint
         ? derived.totalActiveTimeSeconds - prevPoint.activeTimeSeconds
         : null,

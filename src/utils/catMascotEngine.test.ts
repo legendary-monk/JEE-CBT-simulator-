@@ -128,3 +128,21 @@ test('Konyara responds smoothly to pet and toy summon without glitches', () => {
     `Expected walk/play after summonToToy, got ${engine.getCurrentState()}`
   );
 });
+
+test('CORE-12: summonToToy preserves targetX and walks directly toward the summoned toy', () => {
+  const engine = new KonyaraChoreographyEngine(1000);
+  engine.setToys([
+    { id: 'left-toy', centerX: 120 },
+    { id: 'right-toy', centerX: 880 },
+  ]);
+  const startX = engine.step(CAT_FIXED_DT).pose.xPx;
+  engine.summonToToy('right-toy');
+  assert.equal(engine.getCurrentState(), 'walk');
+  let pose = engine.step(CAT_FIXED_DT).pose;
+  for (let i = 0; i < 40; i++) {
+    pose = engine.step(CAT_FIXED_DT).pose;
+  }
+  assert.ok(pose.xPx > startX + 100, `Expected cat to walk right toward 880 from ${startX}, got ${pose.xPx}`);
+  assert.equal(pose.targetFacing, 1);
+});
+

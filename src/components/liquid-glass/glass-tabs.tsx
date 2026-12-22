@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 
 export interface GlassTabOption<T extends string = string> {
   value: T;
@@ -32,25 +32,59 @@ export function GlassTabs<T extends string = string>({
   highlightClassName = '',
   'aria-label': ariaLabel,
 }: GlassTabsProps<T>) {
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const enabledIndices = options
+    .map((opt, idx) => (opt.disabled ? -1 : idx))
+    .filter((idx) => idx !== -1);
+  const activeIdx = options.findIndex((opt) => opt.value === value && !opt.disabled);
+  const focusableIdx = activeIdx !== -1 ? activeIdx : (enabledIndices[0] ?? -1);
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, idx: number) => {
+    if (enabledIndices.length === 0) return;
+    const pos = enabledIndices.indexOf(idx);
+    let targetIdx: number | null = null;
+    if (e.key === 'ArrowRight') {
+      targetIdx = enabledIndices[(pos + 1) % enabledIndices.length];
+    } else if (e.key === 'ArrowLeft') {
+      targetIdx = enabledIndices[(pos - 1 + enabledIndices.length) % enabledIndices.length];
+    } else if (e.key === 'Home') {
+      targetIdx = enabledIndices[0];
+    } else if (e.key === 'End') {
+      targetIdx = enabledIndices[enabledIndices.length - 1];
+    }
+    if (targetIdx === null) return;
+    e.preventDefault();
+    tabRefs.current[targetIdx]?.focus();
+    const nextOpt = options[targetIdx];
+    if (nextOpt && !nextOpt.disabled && nextOpt.value !== value) {
+      onValueChange(nextOpt.value);
+    }
+  };
+
   return (
     <div
       role="tablist"
       aria-label={ariaLabel}
       className={`opt-glass-tabs inline-flex items-center p-[3px] rounded-full gap-0.5 ${className}`}
     >
-      {options.map((opt) => {
+      {options.map((opt, idx) => {
         const isActive = opt.value === value;
         return (
           <button
             key={opt.value}
+            ref={(el) => {
+              tabRefs.current[idx] = el;
+            }}
             type="button"
             role="tab"
             aria-selected={isActive}
+            tabIndex={idx === focusableIdx ? 0 : -1}
             disabled={opt.disabled}
+            onKeyDown={(e) => handleKeyDown(e, idx)}
             onClick={() => {
               if (!opt.disabled && opt.value !== value) onValueChange(opt.value);
             }}
-            className={`opt-glass-tab inline-flex items-center justify-center rounded-full whitespace-nowrap shrink-0 cursor-pointer select-none font-medium transition-[background-color,color,box-shadow,transform] duration-150 ${
+            className={`opt-glass-tab inline-flex items-center justify-center rounded-full whitespace-nowrap shrink-0 cursor-pointer select-none font-medium transition-[background-color,color,box-shadow,transform] duration-150 disabled:opacity-45 disabled:cursor-not-allowed ${
               TAB_SIZE[size]
             } ${
               isActive

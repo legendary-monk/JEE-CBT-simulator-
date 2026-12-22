@@ -65,6 +65,9 @@ export const TimeAnalysisView: React.FC<TimeAnalysisViewProps> = ({ analytics, m
   const [subjectFilter, setSubjectFilter] = useState<string>('ALL');
   const [visitedOnly, setVisitedOnly] = useState<boolean>(false);
   const [sortBy, setSortBy] = useState<'time_desc' | 'qnum_asc'>('time_desc');
+  const [showAllRows, setShowAllRows] = useState<boolean>(false);
+
+  const DEFAULT_ROW_LIMIT = 60;
 
   const subjects = useMemo(
     () => ['ALL', ...analytics.subjects.map((s) => s.subject)],
@@ -99,14 +102,19 @@ export const TimeAnalysisView: React.FC<TimeAnalysisViewProps> = ({ analytics, m
     }));
   }, [filteredQuestions, chartPalette]);
 
-  const sortedTimeRows = useMemo(() => {
+  const { sortedTimeRows, visitedCount } = useMemo(() => {
     const base = filteredQuestions.filter((q) => q.activeTimeMs > 0 || q.visitCount > 0);
     const list = base.length > 0 ? [...base] : [...filteredQuestions];
     if (sortBy === 'time_desc') {
-      return list.sort((a, b) => b.activeTimeMs - a.activeTimeMs || a.questionNumber - b.questionNumber);
+      list.sort((a, b) => b.activeTimeMs - a.activeTimeMs || a.questionNumber - b.questionNumber);
+    } else {
+      list.sort((a, b) => a.questionNumber - b.questionNumber);
     }
-    return list.sort((a, b) => a.questionNumber - b.questionNumber);
+    return { sortedTimeRows: list, visitedCount: base.length };
   }, [filteredQuestions, sortBy]);
+
+  const hasHiddenRows = sortedTimeRows.length > DEFAULT_ROW_LIMIT;
+  const displayedTimeRows = showAllRows ? sortedTimeRows : sortedTimeRows.slice(0, DEFAULT_ROW_LIMIT);
 
   const budgetRows = [
     {
@@ -354,15 +362,19 @@ export const TimeAnalysisView: React.FC<TimeAnalysisViewProps> = ({ analytics, m
               Per-Question Active Time &amp; Revisit Telemetry ({sortedTimeRows.length} Qs)
             </h3>
             <p className="text-[13px] text-[var(--label-2)] mt-0.5 tabular-nums">
-              Avg{' '}
-              {sortedTimeRows.length > 0
-                ? (
+              {visitedCount === 0
+                ? '0 visited · Showing unvisited questions'
+                : `Avg ${(
                     sortedTimeRows.reduce((acc, q) => acc + q.activeTimeMs, 0) /
                     1000 /
                     sortedTimeRows.length
-                  ).toFixed(1)
-                : '0.0'}
-              s / visited Q · {sortedTimeRows.filter((q) => q.isOutlier).length} time-sink outliers · Tab-hidden &amp; paused gaps excluded
+                  ).toFixed(1)}s / visited Q`}
+              {' · '}
+              {sortedTimeRows.filter((q) => q.isOutlier).length} time-sink outliers
+              {hasHiddenRows && !showAllRows
+                ? ` · Showing ${displayedTimeRows.length} of ${sortedTimeRows.length}`
+                : ''}
+              {' · '}Tab-hidden &amp; paused gaps excluded
             </p>
           </div>
           <GlassButton
@@ -391,7 +403,7 @@ export const TimeAnalysisView: React.FC<TimeAnalysisViewProps> = ({ analytics, m
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--separator)]/60">
-              {sortedTimeRows.slice(0, 60).map((q) => {
+              {displayedTimeRows.map((q) => {
                 const delta = q.activeTimeSeconds - q.idealTimeSeconds;
                 const exactSec = (q.activeTimeMs / 1000).toFixed(1);
                 return (
@@ -444,6 +456,26 @@ export const TimeAnalysisView: React.FC<TimeAnalysisViewProps> = ({ analytics, m
             </tbody>
           </table>
         </div>
+        {hasHiddenRows && (
+          <div className="px-5 py-3 border-t border-[var(--separator)] flex items-center justify-between gap-3 text-[12.5px] text-[var(--label-2)] tabular-nums">
+            <span>
+              {showAllRows
+                ? `Showing all ${sortedTimeRows.length} questions`
+                : `Showing ${displayedTimeRows.length} of ${sortedTimeRows.length} questions`}
+            </span>
+            <GlassButton
+              size="sm"
+              material="tinted"
+              data-testid="time-rows-toggle"
+              className="bg-[var(--glass-btn-surface)] text-[var(--label)]"
+              onClick={() => setShowAllRows((prev) => !prev)}
+            >
+              {showAllRows
+                ? `Show first ${DEFAULT_ROW_LIMIT}`
+                : `Show all ${sortedTimeRows.length}`}
+            </GlassButton>
+          </div>
+        )}
       </div>
     </div>
   );

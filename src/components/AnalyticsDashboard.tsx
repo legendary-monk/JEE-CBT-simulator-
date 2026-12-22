@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useMemo, useState, useEffect, lazy, Suspense } from 'react';
+import React, { useMemo, useState, useEffect, useRef, lazy, Suspense } from 'react';
 import {
   ArrowLeft,
   LayoutGrid,
@@ -146,9 +146,11 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
     return () => mql.removeEventListener('change', onChange);
   }, []);
 
+  const testsById = useMemo(() => new Map(tests.map((t) => [t.id, t])), [tests]);
+
   const submittedAttempts = useMemo(
-    () => attempts.filter((a) => a.isSubmitted),
-    [attempts]
+    () => attempts.filter((a) => a.isSubmitted && testsById.has(a.testId)),
+    [attempts, testsById]
   );
 
   const [selectedAttemptId, setSelectedAttemptId] = useState<string>(
@@ -165,8 +167,18 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
     }
   }, [requestedSection]);
 
+  const lastAppliedInitialAttemptIdRef = useRef<string | null>(null);
+
   useEffect(() => {
-    if (initialSelectedAttemptId && submittedAttempts.some((a) => a.id === initialSelectedAttemptId)) {
+    if (!initialSelectedAttemptId) {
+      lastAppliedInitialAttemptIdRef.current = null;
+      return;
+    }
+    if (
+      initialSelectedAttemptId !== lastAppliedInitialAttemptIdRef.current &&
+      submittedAttempts.some((a) => a.id === initialSelectedAttemptId)
+    ) {
+      lastAppliedInitialAttemptIdRef.current = initialSelectedAttemptId;
       setSelectedAttemptId(initialSelectedAttemptId);
     }
   }, [initialSelectedAttemptId, submittedAttempts]);
@@ -189,8 +201,8 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
 
   const activeTest = useMemo(() => {
     if (!activeAttempt) return null;
-    return tests.find((t) => t.id === activeAttempt.testId) || null;
-  }, [activeAttempt, tests]);
+    return testsById.get(activeAttempt.testId) || null;
+  }, [activeAttempt, testsById]);
 
   const analytics = useMemo(() => {
     if (!activeAttempt || !activeTest) return null;
@@ -696,6 +708,7 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
               )}
               {activeSection === 'performance' && (
                 <PerformanceView
+                  key={activeAttempt.id}
                   analytics={analytics}
                   attempt={activeAttempt}
                   questions={activeTest.questions}
@@ -710,7 +723,7 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
                 <AttemptAnalysisView analytics={analytics} mode={viewMode} />
               )}
               {activeSection === 'time' && (
-                <TimeAnalysisView analytics={analytics} mode={viewMode} />
+                <TimeAnalysisView key={activeAttempt.id} analytics={analytics} mode={viewMode} />
               )}
               {activeSection === 'difficulty' && (
                 <DifficultyView analytics={analytics} mode={viewMode} />

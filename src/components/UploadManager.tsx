@@ -162,18 +162,30 @@ export const UploadManager: React.FC<UploadManagerProps> = ({
       bonusPositive: hasBonusSection ? Number(mcqPos) : undefined,
       bonusNegative: hasBonusSection ? Number(mcqNeg) : undefined,
     };
+    const parsedDuration = Number(durationMinutes);
+    const parsedBonusCount = Number(bonusQuestionCount);
     const config: ExamConfig = {
       ...base.config,
       examType: examPreset,
       examLabel: base.label,
-      durationMinutes: Math.max(5, Number(durationMinutes) || 180),
+      durationMinutes: Math.max(5, Number.isFinite(parsedDuration) ? parsedDuration : 180),
       hasBonusSection,
-      bonusQuestionCount: hasBonusSection ? Math.max(0, Number(bonusQuestionCount) || 12) : 0,
+      bonusQuestionCount: hasBonusSection
+        ? Math.max(0, Number.isFinite(parsedBonusCount) ? parsedBonusCount : 12)
+        : 0,
     };
     return { scheme, config };
   };
 
+  const clearPendingDebounce = () => {
+    if (debounceRef.current !== null) {
+      window.clearTimeout(debounceRef.current);
+      debounceRef.current = null;
+    }
+  };
+
   const runStrictParse = (rawTex: string) => {
+    clearPendingDebounce();
     setFormError(null);
     setHeaderAutoDetected(null);
     const res = parseTexFile(rawTex);
@@ -204,23 +216,25 @@ export const UploadManager: React.FC<UploadManagerProps> = ({
   // Debounced parsing when typing in Paste tab
   const handlePasteChange = (val: string) => {
     setPasteContent(val);
-    if (debounceRef.current) window.clearTimeout(debounceRef.current);
+    clearPendingDebounce();
     if (!val.trim()) {
       setParseResult(null);
       return;
     }
     debounceRef.current = window.setTimeout(() => {
+      debounceRef.current = null;
       runStrictParse(val);
     }, 320);
   };
 
   useEffect(() => {
     return () => {
-      if (debounceRef.current) window.clearTimeout(debounceRef.current);
+      clearPendingDebounce();
     };
   }, []);
 
   const handleFileLoad = (file: File) => {
+    clearPendingDebounce();
     const reader = new FileReader();
     reader.onload = (ev) => {
       const text = (ev.target?.result as string) || '';
@@ -245,6 +259,7 @@ export const UploadManager: React.FC<UploadManagerProps> = ({
   };
 
   const handleLoadSampleIntoEditor = () => {
+    clearPendingDebounce();
     setActiveTab('paste');
     setPasteContent(SAMPLE_TEX_CONTENT);
     runStrictParse(SAMPLE_TEX_CONTENT);
@@ -734,8 +749,9 @@ export const UploadManager: React.FC<UploadManagerProps> = ({
                           .join(' · ');
 
                         const eType: ExamPreset = t.examConfig?.examType || 'jee-main';
+                        const preset = EXAM_PRESETS[eType] || EXAM_PRESETS.custom;
                         const accentClass = examAccent[eType] || examAccent.custom;
-                        const scheme = t.defaultMarkingScheme || EXAM_PRESETS[eType].markingScheme;
+                        const scheme = t.defaultMarkingScheme || preset.markingScheme;
                         const bonusCount = t.questions.filter((q) => q.isBonus).length;
                         const attemptStats = paperStatsByTestId[t.id];
 
@@ -748,7 +764,7 @@ export const UploadManager: React.FC<UploadManagerProps> = ({
                             <div className="space-y-1 min-w-0">
                               <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
                                 <span className={`font-semibold ${accentClass}`}>
-                                  {t.examConfig?.examLabel || EXAM_PRESETS[eType].label}
+                                  {t.examConfig?.examLabel || preset.label}
                                 </span>
                                 <span className="text-[var(--label-3)]" aria-hidden="true">·</span>
                                 <span className="text-[var(--label-2)] tabular-nums">
@@ -866,7 +882,9 @@ export const UploadManager: React.FC<UploadManagerProps> = ({
                     type="file"
                     accept=".tex,.latex,.txt"
                     onChange={(e) => {
-                      if (e.target.files?.[0]) handleFileLoad(e.target.files[0]);
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      if (file) handleFileLoad(file);
                     }}
                     className="hidden"
                   />

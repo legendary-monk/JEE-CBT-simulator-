@@ -22,6 +22,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const optionRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   const filtered = useMemo(() => filterCommands(commands, query), [commands, query]);
 
@@ -38,10 +39,23 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   }, [query]);
 
   useEffect(() => {
+    setSelectedIndex((prev) =>
+      filtered.length === 0 ? 0 : Math.min(prev, filtered.length - 1)
+    );
+  }, [filtered.length]);
+
+  useEffect(() => {
+    if (!open) return;
+    optionRefs.current[selectedIndex]?.scrollIntoView({ block: 'nearest' });
+  }, [open, selectedIndex, filtered.length]);
+
+  useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
+      if (e.isComposing) return;
       if (e.key === 'Escape') {
         e.preventDefault();
+        e.stopPropagation();
         onOpenChange(false);
       } else if (e.key === 'ArrowDown') {
         e.preventDefault();
@@ -51,10 +65,16 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         setSelectedIndex((i) =>
           filtered.length > 0 ? (i - 1 + filtered.length) % filtered.length : 0
         );
-      } else if (e.key === 'Enter' && filtered[selectedIndex]) {
-        e.preventDefault();
-        filtered[selectedIndex].onSelect();
-        onOpenChange(false);
+      } else if (e.key === 'Enter') {
+        const activeEl = document.activeElement;
+        if (activeEl instanceof HTMLButtonElement && activeEl.dataset.paletteOption !== 'true') {
+          return;
+        }
+        if (filtered[selectedIndex]) {
+          e.preventDefault();
+          filtered[selectedIndex].onSelect();
+          onOpenChange(false);
+        }
       }
     };
     window.addEventListener('keydown', onKey);
@@ -125,6 +145,10 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                   return (
                     <button
                       key={cmd.id}
+                      ref={(el) => {
+                        optionRefs.current[idx] = el;
+                      }}
+                      data-palette-option="true"
                       type="button"
                       onMouseEnter={() => setSelectedIndex(idx)}
                       onClick={() => {

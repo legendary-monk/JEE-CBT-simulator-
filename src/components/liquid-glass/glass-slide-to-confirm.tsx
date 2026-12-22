@@ -12,6 +12,8 @@ import {
 export type GlassSlideState = 'idle' | 'pending' | 'success';
 export type GlassSlideSize = 'sm' | 'md' | 'lg';
 
+const KEYBOARD_SLIDE_STEP = 0.25;
+
 export interface GlassSlideToConfirmProps {
   size?: GlassSlideSize;
   fillClassName?: string;
@@ -36,12 +38,20 @@ export const GlassSlideToConfirm: React.FC<GlassSlideToConfirmProps> = ({
   const [state, setState] = useState<GlassSlideState>('idle');
 
   const progressRef = useRef(0);
+  const trackWidthRef = useRef(0);
   const draggingRef = useRef(false);
   const stateRef = useRef<GlassSlideState>('idle');
   const activePointerIdRef = useRef<number | null>(null);
   const grabOffsetXRef = useRef(0);
   const onConfirmRef = useRef(onConfirm);
   onConfirmRef.current = onConfirm;
+
+  const syncTrackWidth = useCallback((nextWidth: number) => {
+    if (nextWidth > 0 && nextWidth !== trackWidthRef.current) {
+      trackWidthRef.current = nextWidth;
+      setTrackWidth(nextWidth);
+    }
+  }, []);
 
   const heightCls = size === 'sm' ? 'h-9' : size === 'lg' ? 'h-12' : 'h-11';
   const thumbSize = size === 'sm' ? 32 : size === 'lg' ? 44 : 40;
@@ -51,8 +61,7 @@ export const GlassSlideToConfirm: React.FC<GlassSlideToConfirmProps> = ({
     const el = trackRef.current;
     if (!el) return;
     const measure = () => {
-      const nextWidth = el.getBoundingClientRect().width;
-      if (nextWidth > 0) setTrackWidth(nextWidth);
+      syncTrackWidth(el.getBoundingClientRect().width);
     };
     measure();
     if (typeof ResizeObserver !== 'undefined') {
@@ -62,7 +71,7 @@ export const GlassSlideToConfirm: React.FC<GlassSlideToConfirmProps> = ({
     }
     window.addEventListener('resize', measure);
     return () => window.removeEventListener('resize', measure);
-  }, []);
+  }, [syncTrackWidth]);
 
   const updateProgress = useCallback((next: number) => {
     progressRef.current = next;
@@ -94,9 +103,7 @@ export const GlassSlideToConfirm: React.FC<GlassSlideToConfirmProps> = ({
       const el = trackRef.current;
       if (!el) return progressRef.current;
       const rect = el.getBoundingClientRect();
-      if (rect.width > 0 && rect.width !== trackWidth) {
-        setTrackWidth(rect.width);
-      }
+      syncTrackWidth(rect.width);
       return computeSlideProgress({
         clientX,
         trackLeft: rect.left,
@@ -105,7 +112,7 @@ export const GlassSlideToConfirm: React.FC<GlassSlideToConfirmProps> = ({
         grabOffsetX: grabOffsetXRef.current,
       });
     },
-    [thumbSize, trackWidth]
+    [thumbSize, syncTrackWidth]
   );
 
   // Attach global window listeners while dragging so touch/mouse drags never stall or drop
@@ -141,6 +148,20 @@ export const GlassSlideToConfirm: React.FC<GlassSlideToConfirmProps> = ({
       }
     };
 
+    const cancelDrag = () => {
+      if (!draggingRef.current || stateRef.current !== 'idle') return;
+      draggingRef.current = false;
+      activePointerIdRef.current = null;
+      setDragging(false);
+      updateProgress(0);
+    };
+
+    const handleLostPointerCapture = (e: PointerEvent) => {
+      if (!draggingRef.current || stateRef.current !== 'idle') return;
+      if (activePointerIdRef.current !== null && e.pointerId !== activePointerIdRef.current) return;
+      cancelDrag();
+    };
+
     // Prevent browser scroll/swipe-back interception on touchscreens during active slide
     const preventTouchScroll = (e: TouchEvent) => {
       if (draggingRef.current && e.cancelable) {
@@ -151,12 +172,16 @@ export const GlassSlideToConfirm: React.FC<GlassSlideToConfirmProps> = ({
     window.addEventListener('pointermove', handleWindowMove);
     window.addEventListener('pointerup', handleWindowEnd);
     window.addEventListener('pointercancel', handleWindowEnd);
+    window.addEventListener('blur', cancelDrag);
+    window.addEventListener('lostpointercapture', handleLostPointerCapture);
     window.addEventListener('touchmove', preventTouchScroll, { passive: false });
 
     return () => {
       window.removeEventListener('pointermove', handleWindowMove);
       window.removeEventListener('pointerup', handleWindowEnd);
       window.removeEventListener('pointercancel', handleWindowEnd);
+      window.removeEventListener('blur', cancelDrag);
+      window.removeEventListener('lostpointercapture', handleLostPointerCapture);
       window.removeEventListener('touchmove', preventTouchScroll);
     };
   }, [dragging, computeProgressFromClientX, triggerConfirm, updateProgress]);
@@ -168,9 +193,7 @@ export const GlassSlideToConfirm: React.FC<GlassSlideToConfirmProps> = ({
     const el = trackRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
-    if (rect.width > 0 && rect.width !== trackWidth) {
-      setTrackWidth(rect.width);
-    }
+    syncTrackWidth(rect.width);
 
     const maxTravel = computeMaxThumbTravel(rect.width, thumbSize);
     const currentThumbOffset = progressRef.current * maxTravel;
@@ -213,9 +236,21 @@ export const GlassSlideToConfirm: React.FC<GlassSlideToConfirmProps> = ({
       aria-valuemax={100}
       aria-valuenow={Math.round(progress * 100)}
       onKeyDown={(e) => {
-        if ((e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowRight') && stateRef.current === 'idle') {
+        if (stateRef.current !== 'idle') return;
+        if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           void triggerConfirm();
+        } else if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          const next = Math.min(1, progressRef.current + KEYBOARD_SLIDE_STEP);
+          updateProgress(next);
+          if (shouldConfirmOnRelease(next)) {
+            void triggerConfirm();
+          }
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          const next = Math.max(0, progressRef.current - KEYBOARD_SLIDE_STEP);
+          updateProgress(next);
         }
       }}
       onPointerDown={handlePointerDown}

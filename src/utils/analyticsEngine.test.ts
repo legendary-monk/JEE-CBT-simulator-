@@ -222,3 +222,133 @@ test('exam-calibrated ideal time thresholds adapt cleanly for BITSAT, KCET, and 
   });
 });
 
+test('CORE-2/19: percentile curve is continuous and monotonic below floor and capped at 300 in April curve', () => {
+  const scores = [-30, -10, 0, 1, 5, 18, 35, 55, 79, 80, 120, 220, 290, 300];
+  let prevMean = -Infinity;
+  let prevApr = -Infinity;
+  for (const s of scores) {
+    const est = estimateJeePercentile(s, 300);
+    assert.ok(est.meanPercentile >= prevMean, `Non-monotonic mean percentile at ${s}: ${est.meanPercentile} < ${prevMean}`);
+    assert.ok(est.aprMeanPercentile >= prevApr, `Non-monotonic apr percentile at ${s}: ${est.aprMeanPercentile} < ${prevApr}`);
+    prevMean = est.meanPercentile;
+    prevApr = est.aprMeanPercentile;
+  }
+  const p0 = estimateJeePercentile(0, 300);
+  const p1 = estimateJeePercentile(1, 300);
+  assert.ok(p1.meanPercentile >= p0.meanPercentile, `Expected 1 mark (${p1.meanPercentile}) >= 0 marks (${p0.meanPercentile})`);
+});
+
+test('CORE-18: question_enter while paused and tab-hidden preserves pausedSinceTs for remaining hidden time', () => {
+  const base = 1700000000000;
+  const events: TelemetryEvent[] = [
+    { type: 'exam_start', timestamp: base },
+    { type: 'question_enter', timestamp: base, questionId: 'Q1', subject: 'Physics' },
+    { type: 'session_pause', timestamp: base + 10_000, questionId: 'Q1', subject: 'Physics' },
+    { type: 'tab_hidden', timestamp: base + 20_000 },
+    // question_enter clears isSessionPaused at +30s while tab is still hidden until +80s
+    { type: 'question_enter', timestamp: base + 30_000, questionId: 'Q2', subject: 'Chemistry' },
+    { type: 'tab_visible', timestamp: base + 80_000 },
+    { type: 'exam_submit', timestamp: base + 90_000 },
+  ];
+  const stats = deriveTelemetryStatsFromEvents(events);
+  // Total paused/hidden span is [10s, 80s] = 70s
+  assert.equal(stats.totalPausedMs, 70_000);
+  assert.equal(stats.activeTimeMsByQuestion['Q1'], 10_000);
+  assert.equal(stats.activeTimeMsByQuestion['Q2'], 10_000);
+});
+
+test('CORE-5/8/9/10/11: partial credit, avgTimePerAttempted, stint deduplication, and Score Potential clamping', () => {
+  const questions: Question[] = [
+    {
+      id: 'Q1', subject: 'Physics', topic: 'Mechanics', answerType: 'mcq', marks: 4, negativeMarks: -1,
+      body: 'Q1', options: [{ id: 'a', questionId: 'Q1', text: 'A', orderIndex: 0 }],
+      correctOptionId: 'a', correctValue: null, tolerance: null, modelAnswer: null, difficulty: 'easy',
+    },
+    {
+      id: 'Q2', subject: 'Physics', topic: 'Optics', answerType: 'mcq', marks: 4, negativeMarks: -1,
+      body: 'Q2', options: [{ id: 'a', questionId: 'Q2', text: 'A', orderIndex: 0 }],
+      correctOptionId: 'a', correctValue: null, tolerance: null, modelAnswer: null, difficulty: 'medium',
+    },
+    {
+      id: 'Q3', subject: 'Chemistry', topic: 'Bonding', answerType: 'subjective', marks: 4, negativeMarks: 0,
+      body: 'Q3', options: [], correctOptionId: null, correctValue: null, tolerance: null, modelAnswer: 'Ans', difficulty: 'hard',
+    },
+  ];
+  const testObj: Test = {
+    id: 't-adv',
+    name: 'Edge Case Test',
+    questions,
+    createdAt: 1700000000000,
+    examConfig: { examType: 'jee-advanced', examLabel: 'JEE Advanced', durationMinutes: 180, hasBonusSection: false, bonusQuestionCount: 0 },
+  };
+  const base = 1700000000000;
+  const attempt: Attempt = {
+    id: 'a-adv',
+    testId: 't-adv',
+    testName: 'Edge Case Test',
+    candidateName: 'Tester',
+    startTime: base,
+    endTime: base + 300_000,
+    timeLeftSeconds: 180 * 60 - 300,
+    examEndTimestamp: base + 180 * 60_000,
+    markingScheme: JEE_SCHEME,
+    examConfig: testObj.examConfig,
+    isSubmitted: true,
+    tabSwitchCount: 0,
+    telemetryEvents: [
+      { type: 'exam_start', timestamp: base },
+      // Stint 1 (Physics): visit Q1 for 40s
+      { type: 'question_enter', timestamp: base, questionId: 'Q1', subject: 'Physics' },
+      { type: 'answer_save', timestamp: base + 40_000, questionId: 'Q1', value: 'b' },
+      // Stint 2 (Chemistry): visit Q3 for 100s
+      { type: 'question_enter', timestamp: base + 40_000, questionId: 'Q3', subject: 'Chemistry' },
+      { type: 'answer_save', timestamp: base + 140_000, questionId: 'Q3', value: 'draft' },
+      // Stint 3 (Physics): revisit Q1 for 20s and Q2 (unattempted) for 140s
+      { type: 'question_enter', timestamp: base + 140_000, questionId: 'Q1', subject: 'Physics' },
+      { type: 'question_enter', timestamp: base + 160_000, questionId: 'Q2', subject: 'Physics' },
+      { type: 'exam_submit', timestamp: base + 300_000 },
+    ],
+    responses: {
+      // Partial credit (+2) on a question marked isCorrect: false
+      Q1: { questionId: 'Q1', answer: 'b', timeSpentSeconds: 60, isMarkedForReview: false, isAnswered: true, state: 'ANSWERED', isCorrect: false, earnedMarks: 2, selfAssessment: null },
+      // Unattempted Q2 with 140s spent must not inflate avgTimePerAttempted
+      Q2: { questionId: 'Q2', answer: '', timeSpentSeconds: 140, isMarkedForReview: false, isAnswered: false, state: 'NOT_ANSWERED', isCorrect: null, earnedMarks: 0, selfAssessment: null },
+      // Pending subjective Q3 with 100s spent must not dilute avgTimePerAttemptedSeconds
+      Q3: { questionId: 'Q3', answer: 'draft', timeSpentSeconds: 100, isMarkedForReview: false, isAnswered: true, state: 'ANSWERED', isCorrect: null, earnedMarks: 0, selfAssessment: null },
+    },
+  };
+
+  const analytics = deriveAttemptAnalytics(attempt, testObj);
+  // CORE-8: partial credit reflected in positiveScore and reconciles
+  assert.equal(analytics.positiveScore, 2);
+  assert.equal(analytics.marksLost, 0);
+  assert.equal(analytics.totalScore, 2);
+  assert.equal(analytics.subjects.find((s) => s.subject === 'Physics')?.positiveScore, 2);
+  assert.equal(analytics.difficultyBuckets.find((d) => d.level === 'easy')?.positiveMarks, 2);
+
+  // CORE-9 & CORE-5: only evaluated Q1 (60s) enters avg time per attempted
+  assert.equal(analytics.avgTimePerAttemptedSeconds, 60);
+  assert.equal(analytics.subjects.find((s) => s.subject === 'Physics')?.avgTimePerAttempted, 60);
+
+  // CORE-10: Q1 is attributed only to its last stint (Stint 3), not double-counted in Stint 1
+  assert.equal(analytics.subjectMovement.length, 3);
+  assert.equal(analytics.subjectMovement[0].questionsAttempted, 0);
+  assert.equal(analytics.subjectMovement[0].netMarks, 0);
+  assert.equal(analytics.subjectMovement[2].questionsAttempted, 1);
+  assert.equal(analytics.subjectMovement[2].netMarks, 2);
+
+  // CORE-11: non-JEE accuracy stays unchanged when fixErrorsPct === 0 && !avoidOvertimeWrong
+  const simNoFix = simulateScorePotential(analytics, {
+    fixErrorsPct: 0,
+    avoidOvertimeWrong: false,
+    sweepSkippedEasyPct: 0,
+  });
+  assert.equal(simNoFix.marksGain, 0);
+  assert.equal(simNoFix.projectedScore, 2);
+  const simCapped = simulateScorePotential(analytics, {
+    fixErrorsPct: 100,
+    avoidOvertimeWrong: false,
+    sweepSkippedEasyPct: 100,
+  });
+  assert.equal(simCapped.marksGain, Number((simCapped.projectedScore - analytics.totalScore).toFixed(2)));
+});

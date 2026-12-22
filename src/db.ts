@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { openDB, IDBPDatabase } from 'idb';
+import { openDB, IDBPDatabase, IDBPTransaction } from 'idb';
 import { Test, Attempt } from './types';
 
 const DB_NAME = 'JEECBTPortalDB';
@@ -22,6 +22,9 @@ function getDB() {
           db.createObjectStore('attempts', { keyPath: 'id' });
         }
       },
+    }).catch((err) => {
+      dbPromise = null;
+      throw err;
     });
   }
   return dbPromise;
@@ -117,6 +120,7 @@ export async function exportDatabaseState(): Promise<string> {
  * Imports full DB content from a JSON string
  */
 export async function importDatabaseState(jsonStr: string): Promise<{ success: boolean; error?: string }> {
+  let tx: IDBPTransaction<unknown, ['tests', 'attempts'], 'readwrite'> | null = null;
   try {
     const data = JSON.parse(jsonStr);
     if (!data || typeof data !== 'object') {
@@ -128,28 +132,45 @@ export async function importDatabaseState(jsonStr: string): Promise<{ success: b
       return { success: false, error: 'Missing tests or attempts collections' };
     }
 
+    const validTests: Test[] = [];
+    for (const test of tests) {
+      if (!test || typeof test !== 'object' || !test.id || !test.name || !Array.isArray(test.questions)) {
+        return { success: false, error: 'Invalid test entry in backup file' };
+      }
+      validTests.push(test);
+    }
+
+    const validAttempts: Attempt[] = [];
+    for (const attempt of attempts) {
+      if (!attempt || typeof attempt !== 'object' || !attempt.id || !attempt.testId || !attempt.responses) {
+        return { success: false, error: 'Invalid attempt entry in backup file' };
+      }
+      validAttempts.push(attempt);
+    }
+
     const db = await getDB();
-    const tx = db.transaction(['tests', 'attempts'], 'readwrite');
+    tx = db.transaction(['tests', 'attempts'], 'readwrite');
 
     // Import tests
     const testsStore = tx.objectStore('tests');
-    for (const test of tests) {
-      if (test.id && test.name && Array.isArray(test.questions)) {
-        await testsStore.put(test);
-      }
+    for (const test of validTests) {
+      await testsStore.put(test);
     }
 
     // Import attempts
     const attemptsStore = tx.objectStore('attempts');
-    for (const attempt of attempts) {
-      if (attempt.id && attempt.testId && attempt.responses) {
-        await attemptsStore.put(attempt);
-      }
+    for (const attempt of validAttempts) {
+      await attemptsStore.put(attempt);
     }
 
     await tx.done;
     return { success: true };
   } catch (err: any) {
-    return { success: false, error: err.message || 'Failed to parse JSON backup' };
+    try {
+      tx?.abort();
+    } catch {
+      // Ignore if transaction already completed or aborted
+    }
+    return { success: false, error: err?.message || 'Failed to parse JSON backup' };
   }
 }

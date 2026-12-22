@@ -223,5 +223,108 @@ test('all 10 full-length past papers (1,076 Qs total) match official blueprints,
   assert.equal(countsByExam['ugee'], 2);
 });
 
+test('CORE-1/4/6/7/17: inline digit keys, strict scientific notation, case-sensitive dedup, tolerance parsing, and escaped math closers', () => {
+  // CORE-4: require exponent operator and paired braces
+  assert.equal(parseScientificNumber('2 \\times 10^3'), 2000);
+  assert.equal(parseScientificNumber('1.5 * 10**-3'), 0.0015);
+  assert.ok(Number.isNaN(parseScientificNumber('2 \\times 102')));
+  assert.ok(Number.isNaN(parseScientificNumber('2 \\times 10^2}')));
+  assert.ok(Number.isNaN(parseScientificNumber('2 \\times 10^{2')));
 
+  const tex = `
+\\begin{quizquestion}{Q1}
+\\subject{Physics}
+\\answertype{mcq}
+Inline single digit option with 3 plain options:
+\\option{10}
+\\option{20}
+\\option{30}
+\\correctoption{2}
+\\end{quizquestion}
 
+\\begin{quizquestion}{Q2}
+\\subject{Physics}
+\\answertype{mcq}
+Digit key before last option stays inline:
+\\option{10}
+\\correctoption{2}
+\\option{20}
+\\option{30}
+\\option{40}
+\\end{quizquestion}
+
+\\begin{quizquestion}{Q3}
+\\subject{Physics}
+\\answertype{mcq}
+Case-sensitive options are preserved:
+\\option{v}
+\\correctoption{V}
+\\option{m}
+\\option{M}
+\\end{quizquestion}
+
+\\begin{quizquestion}{Q4}
+\\subject{Chemistry}
+\\answertype{numerical}
+Tolerance with \\textbackslash pm:
+\\correctvalue{2.5}
+\\tolerance{\\pm 0.05}
+\\end{quizquestion}
+
+\\begin{quizquestion}{Q5}
+\\subject{Chemistry}
+\\answertype{numerical}
+Invalid tolerance emits warning:
+\\correctvalue{3}
+\\tolerance{not-a-number}
+\\end{quizquestion}
+
+\\begin{quizquestion}{Q6}
+\\subject{Chemistry}
+\\answertype{numerical}
+Tolerance with + inside exponent keeps sign:
+\\correctvalue{100}
+\\tolerance{1e+2}
+\\end{quizquestion}
+
+\\begin{quizquestion}{Q7}
+\\subject{Mathematics}
+\\answertype{numerical}
+Unclosed display math with escaped closing delimiter: \\[ a \\\\] b
+\\correctvalue{1}
+\\end{quizquestion}
+`;
+
+  const result = parseTexFile(tex);
+  assert.equal(result.errors.length, 0, `Unexpected errors: ${result.errors.join('; ')}`);
+
+  const q1 = result.questions.find((q) => q.id === 'Q1')!;
+  assert.equal(q1.options.length, 4);
+  assert.equal(q1.correctOptionId, 'Q1-opt-3');
+  assert.equal(q1.options[3].text, '2');
+
+  const q2 = result.questions.find((q) => q.id === 'Q2')!;
+  assert.equal(q2.options.length, 5);
+  assert.equal(q2.correctOptionId, 'Q2-opt-1');
+  assert.equal(q2.options[1].text, '2');
+
+  const q3 = result.questions.find((q) => q.id === 'Q3')!;
+  assert.equal(q3.options.length, 4);
+  assert.deepEqual(
+    q3.options.map((o) => o.text),
+    ['v', 'V', 'm', 'M']
+  );
+  assert.equal(q3.correctOptionId, 'Q3-opt-1');
+
+  const q4 = result.questions.find((q) => q.id === 'Q4')!;
+  assert.equal(q4.tolerance, 0.05);
+
+  const q5 = result.questions.find((q) => q.id === 'Q5')!;
+  assert.equal(q5.tolerance, null);
+  assert.ok(result.warnings.some((w) => w.includes('Q5') && w.includes('\\tolerance')));
+
+  const q6 = result.questions.find((q) => q.id === 'Q6')!;
+  assert.equal(q6.tolerance, 100);
+
+  assert.ok(result.warnings.some((w) => w.includes('Q7') && w.includes('Unclosed display math delimiter')));
+});

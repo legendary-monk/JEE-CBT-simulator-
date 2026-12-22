@@ -81,7 +81,17 @@ const LatexRendererComponent: React.FC<LatexRendererProps> = ({
     while (i < len) {
       // Display math \[ ... \]
       if (text.startsWith('\\[', i) && !isEscaped(i, text)) {
-        const endIdx = text.indexOf('\\]', i + 2);
+        let searchPos = i + 2;
+        let endIdx = -1;
+        while (searchPos < len) {
+          const candidate = text.indexOf('\\]', searchPos);
+          if (candidate === -1) break;
+          if (!isEscaped(candidate, text)) {
+            endIdx = candidate;
+            break;
+          }
+          searchPos = candidate + 2;
+        }
         if (endIdx !== -1) {
           tokens.push({ type: 'block-math', content: text.slice(i + 2, endIdx) });
           i = endIdx + 2;
@@ -100,7 +110,7 @@ const LatexRendererComponent: React.FC<LatexRendererProps> = ({
       }
 
       // Standalone math environments
-      if (text[i] === '\\' && text.startsWith('\\begin', i)) {
+      if (text[i] === '\\' && !isEscaped(i, text) && text.startsWith('\\begin', i)) {
         const envMatch = text.slice(i).match(MATH_ENV_REGEX);
         if (envMatch) {
           const envName = envMatch[1];
