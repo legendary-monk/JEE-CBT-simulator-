@@ -105,6 +105,7 @@ import {
   AlertTriangle,
   Check,
   Repeat2,
+  Cat,
 } from 'lucide-react';
 
 function useMediaMatch(query: string): boolean {
@@ -131,6 +132,7 @@ export default function App() {
   useSystemAppearance();
   const isLgViewport = useMediaMatch('(min-width: 1024px)');
   const isMdViewport = useMediaMatch('(min-width: 768px)');
+  const isSmViewport = useMediaMatch('(min-width: 640px)');
 
   const [tests, setTests] = useState<Test[]>([]);
   const [attempts, setAttempts] = useState<Attempt[]>([]);
@@ -165,6 +167,9 @@ export default function App() {
   const [ambientBackdrop, setAmbientBackdrop] = useState<boolean>(() => {
     return localStorage.getItem('jee_cbt_ambient_glass') !== 'false';
   });
+  const [catMascotEnabled, setCatMascotEnabled] = useState<boolean>(() => {
+    return localStorage.getItem('jee_cbt_cat_mascot') !== 'false';
+  });
 
   // Iframe-safe custom confirmation dialogs
   const [attemptToDelete, setAttemptToDelete] = useState<string | null>(null);
@@ -175,6 +180,7 @@ export default function App() {
 
   const backupInputRef = useRef<HTMLInputElement>(null);
   const taskbarRef = useRef<HTMLDivElement>(null);
+  const mobileTabbarRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     setGlassTempo(motionTempo);
@@ -184,6 +190,10 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem('jee_cbt_ambient_glass', ambientBackdrop ? 'true' : 'false');
   }, [ambientBackdrop]);
+
+  useEffect(() => {
+    localStorage.setItem('jee_cbt_cat_mascot', catMascotEnabled ? 'true' : 'false');
+  }, [catMascotEnabled]);
 
   // Global Cmd+K / Ctrl+K shortcut for instant keyboard navigation
   useEffect(() => {
@@ -767,16 +777,16 @@ export default function App() {
         aria-label="Import backup file"
       />
 
-      {/* Functional Layer: Floating Optical Glass Top Taskbar + 3D Ghibli Cat Mascot */}
-      <header className="sticky top-0 z-40 pt-[max(12px,env(safe-area-inset-top))] sm:pt-[max(38px,env(safe-area-inset-top))] pb-1.5 sm:pb-2 px-3 sm:px-6 pointer-events-none">
+      {/* Functional Layer: Floating Optical Glass Top Taskbar + 8-bit Ghibli Konyara Cat Mascot */}
+      <header className="sticky top-0 z-40 pt-[max(12px,env(safe-area-inset-top))] sm:pt-[max(68px,env(safe-area-inset-top))] pb-1.5 sm:pb-2 px-3 sm:px-6 pointer-events-none">
         {/* Soft Scroll Edge Fade beneath floating toolbar */}
         <div className="apple-scroll-edge-top absolute inset-x-0 top-0 h-20 sm:h-28 -z-10" aria-hidden="true" />
 
         <div ref={taskbarRef} className="relative max-w-[1440px] mx-auto pointer-events-auto">
-          {/* 3D Studio Ghibli Fat Cat Mascot roaming, sleeping & playing with taskbar icons */}
-          <div className="hidden sm:block">
-            <TaskbarGhibliCat headerRef={taskbarRef} />
-          </div>
+          {/* 8-bit Studio Ghibli Konyara Cat Mascot roaming, sleeping & playing with taskbar icons */}
+          {isSmViewport && catMascotEnabled && (
+            <TaskbarGhibliCat headerRef={taskbarRef} variant="desktop" />
+          )}
 
           <div className="apple-glass-chrome rounded-full px-3 sm:px-4 h-12 sm:h-[52px] flex items-center justify-between gap-3">
             {/* Zone 1: 8-bit Rotating Hindu Swastika Brand Wordmark */}
@@ -923,6 +933,14 @@ export default function App() {
                           <Sparkles />
                           Ambient Backdrop Depth
                         </GlassMenuCheckboxItem>
+                        <GlassMenuCheckboxItem
+                          value="cat-mascot"
+                          checked={catMascotEnabled}
+                          onCheckedChange={(checked) => setCatMascotEnabled(Boolean(checked))}
+                        >
+                          <Cat />
+                          Taskbar Cat Mascot
+                        </GlassMenuCheckboxItem>
                         <GlassMenuSeparator />
                         <GlassMenuItem onSelect={() => setCommandPaletteOpen(true)}>
                           <Search />
@@ -990,6 +1008,14 @@ export default function App() {
                         <Sparkles />
                         Ambient Backdrop Depth
                       </GlassMenuCheckboxItem>
+                      <GlassMenuCheckboxItem
+                        value="cat-mascot-mobile"
+                        checked={catMascotEnabled}
+                        onCheckedChange={(checked) => setCatMascotEnabled(Boolean(checked))}
+                      >
+                        <Cat />
+                        Taskbar Cat Mascot
+                      </GlassMenuCheckboxItem>
                       <GlassMenuSeparator />
                       <GlassMenuItem onSelect={() => handleOpenPromptGenerator('jee-main')}>
                         <Wand2 />
@@ -1018,7 +1044,12 @@ export default function App() {
       </header>
 
       {/* Main Content Layer Workspace */}
-      <main data-glass-skip="" className="relative z-10 flex-1 pt-2.5 pb-28 lg:pb-10 px-4 sm:px-6">
+      <main
+        data-glass-skip=""
+        className={`relative z-10 flex-1 pt-2.5 px-4 sm:px-6 ${
+          catMascotEnabled ? 'pb-36 sm:pb-28 lg:pb-10' : 'pb-28 lg:pb-10'
+        }`}
+      >
         <div className="max-w-[1440px] mx-auto space-y-5">
           {pausedAttempt && !activeReviewAttempt && (
             <div
@@ -1122,11 +1153,16 @@ export default function App() {
         <div className="fixed inset-x-0 bottom-0 z-40 pointer-events-none pb-[max(10px,env(safe-area-inset-bottom))] pt-3 px-4">
           <div className="apple-scroll-edge-bottom absolute inset-x-0 bottom-0 h-20 -z-10" aria-hidden="true" />
           <nav
+            ref={mobileTabbarRef}
             aria-label="Mobile navigation"
-            className="apple-tabbar max-w-sm mx-auto p-1 grid grid-cols-3 gap-1 pointer-events-auto"
+            className="relative apple-tabbar max-w-sm mx-auto p-1 grid grid-cols-3 gap-1 pointer-events-auto"
           >
+            {!isSmViewport && catMascotEnabled && (
+              <TaskbarGhibliCat headerRef={mobileTabbarRef} variant="mobile" />
+            )}
             <GlassButton
               data-testid="mobile-tab-analytics"
+              data-cat-toy="mobile-analysis"
               size="sm"
               material="tinted"
               aria-current={activeTab === 'analytics' ? 'page' : undefined}
@@ -1143,6 +1179,7 @@ export default function App() {
             </GlassButton>
             <GlassButton
               data-testid="mobile-tab-arena"
+              data-cat-toy="mobile-arena"
               size="sm"
               material="tinted"
               aria-current={activeTab === 'arena' ? 'page' : undefined}
@@ -1159,6 +1196,7 @@ export default function App() {
             </GlassButton>
             <GlassButton
               data-testid="mobile-tab-prompt"
+              data-cat-toy="mobile-prompt"
               size="sm"
               material="tinted"
               icon={<Wand2 />}

@@ -652,6 +652,7 @@
 }
 
 .cat-toy-nudge {
+  transform-origin: center bottom;
   animation: cat-toy-nudge-kf 360ms var(--ease-spring) both;
 }
 

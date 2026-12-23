@@ -17,8 +17,10 @@ import {
 } from '../utils/catMascotEngine';
 
 interface TaskbarGhibliCatProps {
-  /** Reference to the top taskbar header container for icon toy detection and pointer reactions */
+  /** Reference to the top taskbar header (desktop) or bottom tab bar (mobile) container */
   headerRef: React.RefObject<HTMLElement | null>;
+  /** Sizing variant: desktop 1.5x (192x84) or mobile 1.0x (128x56) */
+  variant?: 'desktop' | 'mobile';
 }
 
 export interface GhibliCatBenchmarkSnapshot {
@@ -47,25 +49,43 @@ declare global {
   }
 }
 
-// Logical 8-bit pixel grid scaled 2x cleanly with image-rendering: pixelated.
-// Zero WebGL context overhead — renders in <0.15ms per frame so the cat locks
-// strictly to 18.0 FPS while freeing the GPU for 120 FPS page rendering.
-const PIXEL_W = 96;
-const PIXEL_H = 42;
-const PIXEL_SCALE = 2;
-const DISPLAY_W = PIXEL_W * PIXEL_SCALE; // 192px
-const DISPLAY_H = PIXEL_H * PIXEL_SCALE; // 84px
-const GROUND_Y = 36; // Logical pixel row aligned to the top specular rim of the glass taskbar
+// Logical 8-bit pixel grid (128x56) blitted crisply with image-rendering: pixelated.
+// Zero WebGL context overhead — locks strictly to 24.0 FPS Ghibli anime cadence
+// while freeing the GPU for smooth page scrolling and glass rendering.
+const PIXEL_W = 128;
+const PIXEL_H = 56;
+const GROUND_Y = 48; // Logical pixel row aligned to the top specular rim of the glass bar
 
-// 8-bit Ghibli Konyara Color Palette (RGBA bytes for fast ImageData blitting)
-const PALETTE: readonly [number, number, number, number][] = [
+const VARIANT_CONFIG = {
+  desktop: {
+    displayScale: 1.5,
+    displayW: 192,
+    displayH: 84,
+    topClass: '-top-[68px]',
+    hitW: 72,
+    hitH: 52,
+  },
+  mobile: {
+    displayScale: 1.0,
+    displayW: 128,
+    displayH: 56,
+    topClass: '-top-[44px]',
+    hitW: 52,
+    hitH: 44,
+  },
+} as const;
+
+type PaletteTable = readonly [number, number, number, number][];
+
+// Warm sunlit Ghibli Konyara light-mode palette (RGBA bytes for fast ImageData blitting)
+const LIGHT_PALETTE: PaletteTable = [
   [0, 0, 0, 0],          // 0: transparent
   [29, 25, 23, 255],     // 1: sumi-ink pixel outline & pupils (#1d1917)
   [255, 252, 244, 255],  // 2: sunlit warm cream highlight (#fffcf4)
   [244, 234, 214, 255],  // 3: main Konyara warm cream coat (#f4ead6)
-  [218, 204, 181, 255],  // 4: shaded far legs & belly shadow (#daccb5)
+  [218, 204, 181, 255],  // 4: shaded far legs & flank shadow (#daccb5)
   [36, 32, 29, 255],     // 5: iconic solid charcoal-black ear (#24201d)
-  [74, 67, 61, 255],     // 6: subtle charcoal ear highlight (#4a433d)
+  [74, 67, 61, 255],     // 6: subtle charcoal ear interior highlight (#4a433d)
   [242, 168, 162, 255],  // 7: soft pink inner ear, blush, nose, toe-beans (#f2a8a2)
   [217, 102, 110, 255],  // 8: wide cozy yawn mouth (#d9666e)
   [244, 209, 120, 255],  // 9: woven straw hat base (#f4d178)
@@ -75,9 +95,44 @@ const PALETTE: readonly [number, number, number, number][] = [
   [59, 130, 246, 255],   // 13: cozy sleep Z blue (#3b82f6)
   [245, 158, 11, 255],   // 14: play golden sparkle (#f59e0b)
   [244, 63, 94, 255],    // 15: petting pixel heart (#f43f5e)
-  [255, 255, 255, 255],  // 16: eye sclera & shine (#ffffff)
-  [28, 22, 18, 62],      // 17: soft taskbar contact shadow
-  [184, 169, 146, 255],  // 18: deep warm coat shadow (#b8a992)
+  [255, 255, 255, 255],  // 16: eye sclera & specular shine (#ffffff)
+  [28, 22, 18, 62],      // 17: soft glass-rim contact shadow
+  [184, 169, 146, 255],  // 18: deep warm belly/flank shadow (#b8a992)
+  [96, 86, 78, 255],     // 19: subtle warm rim gleam on charcoal ear
+  [164, 148, 128, 220],  // 20: warm taupe pixel dust puff (legible on light mode)
+  [225, 82, 118, 255],   // 21: musical purr note (♪)
+  [255, 205, 150, 220],  // 22: butterfly shimmer trail dot
+  [255, 232, 158, 255],  // 23: straw hat top crown highlight
+  [120, 96, 86, 220],    // 24: purr vibration arc lines
+];
+
+// Moonlit dark-mode palette synced to `html.dark` with cool silver rim highlight on black ear
+const DARK_PALETTE: PaletteTable = [
+  [0, 0, 0, 0],          // 0: transparent
+  [19, 17, 28, 255],     // 1: soft twilight-indigo outline (#13111c)
+  [248, 246, 255, 255],  // 2: moonlit ivory highlight (#f8f6ff)
+  [226, 224, 234, 255],  // 3: cool moonlit cream coat (#e2e0ea)
+  [172, 176, 196, 255],  // 4: cool slate-silver flank shadow (#acb0c4)
+  [30, 28, 38, 255],     // 5: iconic charcoal-black ear (#1e1c26)
+  [88, 92, 114, 255],    // 6: slate charcoal ear interior highlight (#585c72)
+  [240, 158, 166, 255],  // 7: warm rosy pink inner ear, blush, nose, toe-beans
+  [226, 108, 120, 255],  // 8: cozy yawn mouth
+  [242, 206, 118, 255],  // 9: woven straw hat base
+  [196, 156, 72, 255],   // 10: straw hat weave shading
+  [235, 58, 68, 255],    // 11: luminous vermilion hat ribbon & butterfly wings
+  [255, 134, 126, 255],  // 12: butterfly wing shimmer
+  [96, 165, 250, 255],   // 13: glowing moonlit sleep Z blue
+  [252, 211, 77, 255],   // 14: warmer glowing golden sparkle
+  [251, 90, 120, 255],   // 15: luminous petting pixel heart
+  [255, 255, 255, 255],  // 16: eye sclera & specular shine
+  [6, 8, 16, 115],       // 17: deeper frosted-glass contact shadow
+  [126, 132, 156, 255],  // 18: deep cool belly/flank shadow
+  [164, 178, 206, 255],  // 19: crisp cool rim highlight along charcoal-black ear
+  [136, 148, 172, 195],  // 20: cool slate pixel dust puff
+  [251, 191, 36, 255],   // 21: warm golden musical purr note (♪)
+  [255, 224, 132, 240],  // 22: bright golden butterfly shimmer trail dot
+  [252, 224, 142, 255],  // 23: straw hat top crown highlight
+  [186, 200, 226, 235],  // 24: crisp moonlit purr vibration arc lines
 ];
 
 const C_NONE = 0;
@@ -99,6 +154,12 @@ const C_HEART = 15;
 const C_WHITE = 16;
 const C_SHADOW = 17;
 const C_DEEP_SH = 18;
+const C_BLACK_RIM = 19;
+const C_DUST = 20;
+const C_NOTE = 21;
+const C_BF_GLOW = 22;
+const C_STRAW_HI = 23;
+const C_PURR_LINE = 24;
 
 interface PixelSurface {
   cat: Uint8Array;
@@ -129,7 +190,8 @@ function fillEllipseBuf(
   ry: number,
   color: number,
   topHighlightColor?: number,
-  bottomShadowColor?: number
+  bottomShadowColor?: number,
+  deepShadowColor?: number
 ): void {
   const minX = Math.max(0, Math.floor(cx - rx - 0.5));
   const maxX = Math.min(PIXEL_W - 1, Math.ceil(cx + rx + 0.5));
@@ -145,9 +207,11 @@ function fillEllipseBuf(
       const dx = x - cx;
       if ((dx * dx) / rx2 + ny2 <= 1.0) {
         let c = color;
-        if (topHighlightColor !== undefined && dy < -ry * 0.35) {
+        if (topHighlightColor !== undefined && dy < -ry * 0.36) {
           c = topHighlightColor;
-        } else if (bottomShadowColor !== undefined && dy > ry * 0.42) {
+        } else if (deepShadowColor !== undefined && dy > ry * 0.66) {
+          c = deepShadowColor;
+        } else if (bottomShadowColor !== undefined && dy > ry * 0.38) {
           c = bottomShadowColor;
         }
         buf[y * PIXEL_W + x] = c;
@@ -267,20 +331,31 @@ function drawBitmapSprite(
   }
 }
 
+// Upgraded 5x5 pixel heart with bright specular highlight pixel ('S')
 const HEART_8BIT = [
   '.#.#.',
-  '#####',
+  '#S###',
   '#####',
   '.###.',
   '..#..',
 ];
 
+// Crisp 4-point golden sparkle with bright center ('W')
 const SPARKLE_8BIT = [
   '..#..',
-  '.###.',
-  '#####',
-  '.###.',
   '..#..',
+  '##W##',
+  '..#..',
+  '..#..',
+];
+
+// Tiny 4x5 eighth note (♪) for purring during pet & knead
+const NOTE_8BIT = [
+  '..##',
+  '..#.',
+  '..#.',
+  '.##.',
+  '.##.',
 ];
 
 const Z_SMALL_8BIT = [
@@ -319,51 +394,110 @@ const BUTTERFLY_CLOSED_8BIT = [
   '...i...',
 ];
 
-interface SparkleParticle {
+interface FxParticle {
   age: number;
+  life: number;
   ox: number;
   oy: number;
-  kind: 'heart' | 'sparkle';
+  vx: number;
+  vy: number;
+  kind: 'heart' | 'sparkle' | 'note';
+}
+
+interface DustPuff {
+  age: number;
+  life: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  r: number;
+}
+
+interface TrailDot {
+  x: number;
+  y: number;
+  age: number;
+}
+
+interface FxPools {
+  particles: FxParticle[];
+  dustPuffs: DustPuff[];
+  butterflyTrail: TrailDot[];
 }
 
 /**
- * Draws a crisp 8-bit pixel-art Studio Ghibli Konyara cat with realistic feline
- * anatomy, 4-beat walking gait, S-curve tail, black ear, straw hat, butterfly,
- * and expressive poses onto the 96x42 logical pixel buffer.
+ * Draws a crisp 8-bit pixel-art Studio Ghibli Konyara cat with rich multi-tone
+ * coat shading, articulated 2-segment legs, 8-segment S-curve tail, charcoal-black
+ * ear with dark-mode rim gleam, detailed straw hat + fluttering vermilion ribbons,
+ * butterfly shimmer trail, and all 15 distinct poses onto the 128x56 pixel buffer.
  */
 function render8BitCatFrame(
   ctx: CanvasRenderingContext2D,
   surface: PixelSurface,
   pose: KonyaraPose,
   nowMs: number,
-  particles: SparkleParticle[]
-): void {
+  fx: FxPools,
+  palette: PaletteTable,
+  displayScale: number,
+  isDark: boolean
+): { bfx: number; bfy: number; bfVisible: boolean } {
   const { cat, overlay, img } = surface;
   cat.fill(0);
   overlay.fill(0);
 
-  const cx = PIXEL_W / 2; // 48
+  const cx = PIXEL_W / 2; // 64
   const dir = pose.facing >= 0 ? 1 : -1;
-  const jumpPx = Math.round(pose.jumpOffsetPx * 0.52);
   const ground = GROUND_Y;
+  const st = pose.state;
+
+  // Keep pounce peak safely inside row 0..55 on both 1.5x desktop and 1.0x mobile
+  const rawJumpPx = Math.round(pose.jumpOffsetPx * 0.68);
+  const dragLiftLogical =
+    st === 'drag' || st === 'drop_land'
+      ? Math.min(11, Math.round(pose.dragLiftPx * 0.4))
+      : 0;
+  const jumpPx = st === 'drag' ? dragLiftLogical : Math.min(16, rawJumpPx + dragLiftLogical);
   const baseY = ground - jumpPx;
 
-  // Helper to mirror local sprite coordinates around cat center cx
-  const lx = (x: number) => cx + x * dir;
+  const swayShift = st === 'drag' ? pose.dragSway * 4.5 : 0;
+  const lx = (x: number) => cx + swayShift + x * dir;
 
-  // 1. Soft 8-bit taskbar contact shadow directly on the rim (unoutlined)
-  const airRatio = Math.max(0.45, 1 - jumpPx / 16);
+  // 1. Soft 8-bit glass-rim contact shadow (always pinned to GROUND_Y)
+  const airHeight = st === 'drag' ? pose.dragLiftPx : pose.jumpOffsetPx;
+  const airRatio = Math.max(0.45, 1 - airHeight / 34);
   const shadowRx =
-    pose.state === 'sleep' || pose.state === 'roll_yawn'
-      ? 13
-      : pose.state === 'stretch'
-        ? 15
-        : pose.state === 'crouch'
-          ? 12.5
-          : 10.5 * airRatio;
-  fillEllipseBuf(overlay, cx, ground + 1.2, shadowRx, 1.5, C_SHADOW);
+    st === 'sleep' || st === 'roll_yawn'
+      ? 17.5
+      : st === 'stretch'
+        ? 20
+        : st === 'crouch' || st === 'drop_land'
+          ? 16.5 * Math.max(0.9, pose.squashX)
+          : st === 'chase'
+            ? 15.5 * airRatio
+            : 14.0 * airRatio;
+  fillEllipseBuf(overlay, cx + swayShift * 0.35, ground + 1.4, shadowRx, 1.8, C_SHADOW);
 
-  // Helper: draw an articulated 2-segment feline leg (upper -> knee -> paw)
+  const pawTicks: [number, number][] = [];
+  const toeBeans: [number, number][] = [];
+  let strawHat: { x: number; y: number; scale: number; tilt: number } | null = null;
+  const earAnchors: {
+    creamInner: { x: number; y: number } | null;
+    blackEar: {
+      baseX: number;
+      baseY: number;
+      tipX: number;
+      tipY: number;
+      outerX: number;
+      outerY: number;
+      upSign: number;
+    } | null;
+  } = {
+    creamInner: null,
+    blackEar: null,
+  };
+
+  // Helper: articulated 2-segment feline leg with rounded paw pad
   const drawArticulatedLeg = (
     hipX: number,
     hipY: number,
@@ -371,23 +505,26 @@ function render8BitCatFrame(
     pawY: number,
     kneeBendForward: number,
     color: number,
-    isFront: boolean
+    isFront: boolean,
+    recordTick = false
   ) => {
     const midX = (hipX + pawX) * 0.5 + kneeBendForward * dir;
-    const midY = (hipY + pawY) * 0.5 - (isFront ? 0.5 : 0.9);
-    drawCapsuleBuf(cat, hipX, hipY, midX, midY, 1.45, color);
-    drawCapsuleBuf(cat, midX, midY, pawX, pawY, 1.25, color);
-    // Cute rounded paw pad
-    fillEllipseBuf(cat, pawX + 0.6 * dir, pawY, 1.5, 1.15, color);
+    const midY = (hipY + pawY) * 0.5 - (isFront ? 0.7 : 1.2);
+    drawCapsuleBuf(cat, hipX, hipY, midX, midY, 1.9, color);
+    drawCapsuleBuf(cat, midX, midY, pawX, pawY, 1.6, color);
+    fillEllipseBuf(cat, pawX + 0.8 * dir, pawY, 2.0, 1.45, color, undefined, color === C_CREAM ? C_CREAM_SH : C_DEEP_SH);
+    if (recordTick && pawY >= baseY - 2.2) {
+      pawTicks.push([pawX + 1.8 * dir, pawY + 0.3]);
+    }
   };
 
-  // Helper: draw 6-segment S-curve dynamic feline tail
+  // Helper: fuller 8-segment S-curve feline tail with cream tip highlight
   const drawCurvedTail = (
     rootX: number,
     rootY: number,
-    style: 'upright' | 'stalk' | 'pounce' | 'stretch' | 'sleep' | 'sit'
+    style: 'upright' | 'stalk' | 'pounce' | 'stretch' | 'sleep' | 'sit' | 'chase' | 'drag'
   ) => {
-    const segs = 6;
+    const segs = 8;
     let px = rootX;
     let py = rootY;
     const sway = Math.sin(pose.tailPhase);
@@ -399,55 +536,59 @@ function render8BitCatFrame(
       let dy = 0;
 
       if (style === 'upright') {
-        // Confident feline question-mark "?" hook waving cheerfully
         dx = (-1.6 + t * 1.25 + sway * (0.45 + t * 0.85)) * dir;
-        dy = -2.25 + t * 0.55;
+        dy = -2.2 + t * 0.55;
       } else if (style === 'stalk') {
-        // Low sleek stalking tail with rapid snapping tip!
-        dx = (-2.3 + sway * (t > 0.5 ? 0.85 : 0.25)) * dir;
-        dy = 0.2 - t * 0.8 + sway2 * (t * 0.95);
+        dx = (-2.3 + sway * (t > 0.45 ? 0.85 : 0.25)) * dir;
+        dy = 0.2 - t * 0.75 + sway2 * (t * 0.9);
       } else if (style === 'pounce') {
-        // Trailing rudder tail streaming behind during leap
         dx = -2.5 * dir;
         dy = -0.35 + Math.sin(pose.tailPhase + t * 2) * 0.55;
+      } else if (style === 'chase') {
+        dx = -2.45 * dir;
+        dy = -1.1 + Math.sin(pose.tailPhase * 1.2 + t * 1.6) * 0.7;
+      } else if (style === 'drag') {
+        // Pendulum tail swinging loosely beneath body while scruff-lifted
+        dx = (-0.55 + Math.sin(pose.tailPhase * 0.85 + t * 1.2) * (0.9 + t * 0.7) + pose.dragSway * 0.9) * dir;
+        dy = 1.65 - t * 0.35;
       } else if (style === 'stretch') {
-        // Proud high arched tail during big stretch
-        dx = (-1.1 + t * 1.5 + sway * 0.4) * dir;
-        dy = -2.5 + t * 0.8;
+        dx = (-1.1 + t * 1.45 + sway * 0.4) * dir;
+        dy = -2.35 + t * 0.75;
       } else if (style === 'sleep') {
-        // Curled snugly around the body loaf
-        dx = (t < 0.5 ? -1.4 : 1.7) * dir;
-        dy = t < 0.5 ? 0.8 : 0.2;
+        dx = (t < 0.5 ? -1.45 : 1.75) * dir;
+        dy = t < 0.5 ? 0.85 : 0.15;
       } else {
-        // Seated gentle sweep along the rim
         dx = (-1.8 + sway * (0.35 + t * 0.6)) * dir;
-        dy = -0.65 - t * 1.15;
+        dy = -0.65 - t * 1.1;
       }
 
       const nx = px + dx;
       const ny = py + dy;
-      const radius = 1.45 - t * 0.3;
+      const radius = 1.95 - t * 0.45;
       drawCapsuleBuf(cat, px, py, nx, ny, radius, t > 0.72 ? C_CREAM_HI : C_CREAM);
       px = nx;
       py = ny;
     }
   };
 
-  // Helper: draw Konyara's iconic round pixel head + solid black ear + cream ear
-  // Returns eye/face anchor for crisp post-outline detail pass
   interface FaceSpec {
     hx: number;
     hy: number;
     rx: number;
     ry: number;
-    eyeMode: 'open' | 'sleep' | 'happy' | 'alert' | 'blink' | 'curious';
+    eyeMode: 'open' | 'sleep' | 'happy' | 'alert' | 'blink' | 'curious' | 'half' | 'startled';
     yawn: number;
+    mouthMode?: 'cat' | 'o';
     facingLookX: number;
     facingLookY: number;
-    upsideDown?: boolean;
-    hatVisible?: boolean;
     blush?: boolean;
+    purrArcs?: boolean;
   }
+
+  // Gaze offsets active only during calm awake states
+  const suppressGaze = st === 'sleep' || st === 'roll_yawn' || st === 'drag';
+  const gazeX = suppressGaze ? 0 : pose.lookOffsetX;
+  const gazeY = suppressGaze ? 0 : pose.lookOffsetY;
 
   const drawHeadOnCatBuf = (
     hx: number,
@@ -459,86 +600,101 @@ function render8BitCatFrame(
     upsideDown = false
   ) => {
     const upSign = upsideDown ? 1 : -1;
+    const earSwivel = gazeX * 0.7;
 
-    // Back/far cream ear (behind head silhouette)
-    const farEarBaseX = hx - 3.6 * dir;
-    const farEarBaseY = hy + upSign * (ry - 1.2);
-    const farEarTipX = farEarBaseX + (-1.9 - earFlatten * 1.6) * dir;
-    const farEarTipY = farEarBaseY + upSign * (4.6 - earFlatten * 1.5);
+    // Far cream ear behind head silhouette
+    const farEarBaseX = hx - 4.7 * dir;
+    const farEarBaseY = hy + upSign * (ry - 1.6);
+    const farEarTipX = farEarBaseX + (-2.5 - earFlatten * 2.1 + earSwivel) * dir;
+    const farEarTipY = farEarBaseY + upSign * (6.1 - earFlatten * 2.0);
     fillTriangleBuf(
       cat,
-      farEarBaseX - 2.1 * dir,
+      farEarBaseX - 2.8 * dir,
       farEarBaseY,
-      farEarBaseX + 1.8 * dir,
+      farEarBaseX + 2.4 * dir,
       farEarBaseY,
       farEarTipX,
       farEarTipY,
       C_CREAM_SH
     );
+    earAnchors.creamInner = {
+      x: (farEarBaseX + farEarTipX) * 0.5,
+      y: farEarBaseY + upSign * (2.6 - earFlatten * 0.7),
+    };
 
-    // Main round mochi head
-    fillEllipseBuf(cat, hx, hy, rx, ry, C_CREAM, C_CREAM_HI, C_CREAM_SH);
+    // Main round mochi head with multi-tone cream shading
+    fillEllipseBuf(cat, hx, hy, rx, ry, C_CREAM, C_CREAM_HI, C_CREAM_SH, C_DEEP_SH);
 
-    // Signature Konyara SOLID CHARCOAL-BLACK front ear!
-    const blkBaseX = hx + 2.3 * dir;
-    const blkBaseY = hy + upSign * (ry - 1.4);
-    const blkTipX = blkBaseX + (1.4 - earFlatten * 2.2 + earTwitchAmt * 1.4) * dir;
-    const blkTipY = blkBaseY + upSign * (5.1 - earFlatten * 1.7 - Math.abs(earTwitchAmt) * 0.6);
+    // Signature Konyara SOLID CHARCOAL-BLACK front ear
+    const blkBaseX = hx + 3.0 * dir;
+    const blkBaseY = hy + upSign * (ry - 1.8);
+    const blkOuterX = blkBaseX + 2.9 * dir;
+    const blkOuterY = blkBaseY + upSign * -0.3;
+    const blkTipX = blkBaseX + (1.8 - earFlatten * 2.8 + earTwitchAmt * 1.8 + earSwivel * 0.8) * dir;
+    const blkTipY = blkBaseY + upSign * (6.6 - earFlatten * 2.2 - Math.abs(earTwitchAmt) * 0.8);
     fillTriangleBuf(
       cat,
-      blkBaseX - 2.3 * dir,
-      blkBaseY + upSign * -0.4,
-      blkBaseX + 2.2 * dir,
-      blkBaseY + upSign * -0.2,
+      blkBaseX - 3.0 * dir,
+      blkBaseY + upSign * -0.5,
+      blkOuterX,
+      blkOuterY,
       blkTipX,
       blkTipY,
       C_BLACK_EAR
     );
-    // Subtle 8-bit charcoal rim gleam inside the black ear
+    // Interior subtle charcoal sheen pixel cluster
     setBufPx(cat, (blkBaseX + blkTipX) * 0.5, (blkBaseY + blkTipY) * 0.5, C_BLACK_HI);
+    setBufPx(cat, (blkBaseX + blkTipX) * 0.5 - dir, (blkBaseY + blkTipY) * 0.5 + upSign * -1, C_BLACK_HI);
+
+    earAnchors.blackEar = {
+      baseX: blkBaseX,
+      baseY: blkBaseY,
+      tipX: blkTipX,
+      tipY: blkTipY,
+      outerX: blkOuterX,
+      outerY: blkOuterY,
+      upSign,
+    };
   };
 
   let faceSpec: FaceSpec = {
-    hx: lx(8),
-    hy: baseY - 12,
-    rx: 6.2,
-    ry: 5.3,
+    hx: lx(10.5),
+    hy: baseY - 16,
+    rx: 8.1,
+    ry: 6.8,
     eyeMode: 'open',
     yawn: 0,
     facingLookX: dir,
     facingLookY: 0,
   };
 
-  // Optional pink toe-bean coordinates to paint after the outline pass
-  const toeBeans: [number, number][] = [];
-  // Optional straw hat coordinates to paint on top of the head
-  let strawHat: { x: number; y: number; scale: number; tilt: number } | null = null;
-  // Optional inner pink ear dot
-  let creamInnerEarDot: [number, number] | null = null;
-
   // =========================================================================
-  // 2. POSE CHOREOGRAPHY — 11 DISTINCT, ANATOMICALLY DETAILED FELINE STATES
+  // 2. POSE CHOREOGRAPHY — 15 DISTINCT, RICH 8-BIT FELINE STATES
   // =========================================================================
-  const st = pose.state;
+  const eyeLidMode = (): 'blink' | 'half' | 'open' => {
+    if (pose.blinkAmount > 0.55) return 'blink';
+    if (pose.blinkAmount > 0.2) return 'half';
+    return 'open';
+  };
 
   if (st === 'sleep') {
-    // Cozy breathing Konyara loaf tucked neatly on the taskbar rim
-    const breath = Math.sin(pose.stateTime * 2.4) * 0.55;
-    const loafY = baseY - 4.8 + breath * 0.4;
-    drawCurvedTail(lx(-9.5), baseY - 2.5, 'sleep');
-    fillEllipseBuf(cat, lx(-1.5), loafY, 10.6, 5.2 - breath * 0.35, C_CREAM, C_CREAM_HI, C_CREAM_SH);
-    // Tucked paws under chest
-    fillEllipseBuf(cat, lx(4.5), baseY - 1.1, 2.3, 1.2, C_CREAM_SH);
-    fillEllipseBuf(cat, lx(8.2), baseY - 1.1, 2.1, 1.2, C_CREAM);
+    const breath = Math.sin(pose.stateTime * 2.4) * 0.7;
+    const loafY = baseY - 6.4 + breath * 0.5;
+    drawCurvedTail(lx(-12.6), baseY - 3.3, 'sleep');
+    fillEllipseBuf(cat, lx(-2.0), loafY, 14.1, 6.9 - breath * 0.45, C_CREAM, C_CREAM_HI, C_CREAM_SH, C_DEEP_SH);
+    // Tucked cozy loaf paws under chest
+    fillEllipseBuf(cat, lx(6.0), baseY - 1.4, 3.0, 1.6, C_CREAM_SH);
+    fillEllipseBuf(cat, lx(10.8), baseY - 1.4, 2.8, 1.6, C_CREAM);
+    pawTicks.push([lx(11.6), baseY - 1.1]);
 
-    const hx = lx(7.4);
-    const hy = baseY - 5.8 + breath * 0.35;
-    drawHeadOnCatBuf(hx, hy, 5.8, 4.7, 0.35, 0);
+    const hx = lx(9.8);
+    const hy = baseY - 7.7 + breath * 0.45;
+    drawHeadOnCatBuf(hx, hy, 7.7, 6.2, 0.35, 0);
     faceSpec = {
       hx,
       hy,
-      rx: 5.8,
-      ry: 4.7,
+      rx: 7.7,
+      ry: 6.2,
       eyeMode: 'sleep',
       yawn: 0,
       facingLookX: dir,
@@ -546,40 +702,35 @@ function render8BitCatFrame(
       blush: true,
     };
   } else if (st === 'roll_yawn') {
-    // Iconic Studio Ghibli Konyara back-roll with 4 raised paws, pink toe-beans & wide yawn!
-    const breath = Math.sin(pose.stateTime * 2.8) * 0.45;
-    const kick = Math.sin(pose.stateTime * 5.2) * 0.9;
-    const bodyY = baseY - 5.6 + breath * 0.3;
+    const breath = Math.sin(pose.stateTime * 2.8) * 0.6;
+    const kick = Math.sin(pose.stateTime * 5.2) * 1.2;
+    const bodyY = baseY - 7.4 + breath * 0.4;
 
-    // Curled tail resting behind
-    drawCapsuleBuf(cat, lx(-10), baseY - 2.2, lx(-14.5), baseY - 4.8 + kick * 0.4, 1.35, C_CREAM);
-    // Plump back-rolled torso
-    fillEllipseBuf(cat, lx(-1.2), bodyY, 10.2, 5.5, C_CREAM, C_CREAM_HI, C_CREAM_SH);
+    drawCapsuleBuf(cat, lx(-13.3), baseY - 2.9, lx(-19.2), baseY - 6.4 + kick * 0.5, 1.8, C_CREAM);
+    fillEllipseBuf(cat, lx(-1.6), bodyY, 13.6, 7.3, C_CREAM, C_CREAM_HI, C_CREAM_SH, C_DEEP_SH);
 
-    // 4 cute stubby paws lifted skyward showing tiny pink toe-beans!
     const pawPts: [number, number][] = [
-      [lx(-6.8), baseY - 11.4 + kick * 0.5],
-      [lx(-3.4), baseY - 12.2 - kick * 0.5],
-      [lx(1.2), baseY - 12.1 + kick * 0.6],
-      [lx(4.3), baseY - 11.3 - kick * 0.4],
+      [lx(-9.0), baseY - 15.1 + kick * 0.7],
+      [lx(-4.5), baseY - 16.2 - kick * 0.6],
+      [lx(1.6), baseY - 16.0 + kick * 0.8],
+      [lx(5.7), baseY - 15.0 - kick * 0.5],
     ];
     for (let i = 0; i < pawPts.length; i++) {
       const [px, py] = pawPts[i];
-      const basePawY = bodyY - 2.6;
+      const basePawY = bodyY - 3.4;
       const col = i === 0 || i === 2 ? C_CREAM_SH : C_CREAM;
-      drawCapsuleBuf(cat, px, basePawY, px, py, 1.35, col);
-      toeBeans.push([px, py - 0.3]);
+      drawCapsuleBuf(cat, px, basePawY, px, py, 1.8, col);
+      toeBeans.push([px, py - 0.4]);
     }
 
-    // Head resting comfortably tilted back for a big cozy yawn
-    const hx = lx(8.6);
-    const hy = baseY - 5.6 - pose.yawnAmount * 0.7;
-    drawHeadOnCatBuf(hx, hy, 5.9, 5.0, 0.25, pose.earTwitch);
+    const hx = lx(11.4);
+    const hy = baseY - 7.4 - pose.yawnAmount * 0.9;
+    drawHeadOnCatBuf(hx, hy, 7.8, 6.6, 0.25, pose.earTwitch);
     faceSpec = {
       hx,
       hy,
-      rx: 5.9,
-      ry: 5.0,
+      rx: 7.8,
+      ry: 6.6,
       eyeMode: pose.yawnAmount > 0.2 ? 'happy' : 'sleep',
       yawn: pose.yawnAmount,
       facingLookX: dir,
@@ -587,205 +738,330 @@ function render8BitCatFrame(
       blush: true,
     };
   } else if (st === 'stretch') {
-    // Classic real-cat big front-paw stretch: chest low on rim, rump hoisted high, arched spine!
     const u = Math.min(1, pose.stateTime / Math.max(0.1, pose.stateDuration));
     const amt = Math.sin(u * Math.PI);
 
-    // Proud tall curled tail from high rump
-    const rumpX = lx(-7.8);
-    const rumpY = baseY - 10.5 - amt * 2.4;
-    drawCurvedTail(rumpX - 2.4 * dir, rumpY - 0.6, 'stretch');
+    const rumpX = lx(-10.4);
+    const rumpY = baseY - 14.0 - amt * 3.0;
+    drawCurvedTail(rumpX - 3.0 * dir, rumpY - 0.8, 'stretch');
 
-    // Hind legs planted firmly straight
-    drawArticulatedLeg(rumpX - 1.5 * dir, rumpY + 2.5, lx(-9.6), baseY - 1.0, -0.8, C_CREAM_SH, false);
-    drawArticulatedLeg(rumpX + 0.8 * dir, rumpY + 2.5, lx(-6.8), baseY - 1.0, -0.5, C_CREAM, false);
+    drawArticulatedLeg(rumpX - 2.0 * dir, rumpY + 3.2, lx(-12.8), baseY - 1.3, -1.0, C_CREAM_SH, false, true);
+    drawArticulatedLeg(rumpX + 1.0 * dir, rumpY + 3.2, lx(-9.0), baseY - 1.3, -0.7, C_CREAM, false, true);
 
-    // Arched diagonal feline spine (high rump -> low stretched chest)
-    const chestX = lx(4.6 + amt * 1.4);
-    const chestY = baseY - 5.8 + amt * 2.1;
-    drawCapsuleBuf(cat, rumpX, rumpY, chestX, chestY, 4.3, C_CREAM);
-    fillEllipseBuf(cat, rumpX, rumpY + 0.3, 5.2, 4.5, C_CREAM, C_CREAM_HI, C_CREAM_SH);
-    fillEllipseBuf(cat, chestX, chestY, 4.8, 3.8, C_CREAM, C_CREAM_HI, C_CREAM_SH);
+    const chestX = lx(6.1 + amt * 1.9);
+    const chestY = baseY - 7.7 + amt * 2.8;
+    drawCapsuleBuf(cat, rumpX, rumpY, chestX, chestY, 5.7, C_CREAM);
+    fillEllipseBuf(cat, rumpX, rumpY + 0.4, 6.9, 6.0, C_CREAM, C_CREAM_HI, C_CREAM_SH, C_DEEP_SH);
+    fillEllipseBuf(cat, chestX, chestY, 6.4, 5.0, C_CREAM, C_CREAM_HI, C_CREAM_SH, C_DEEP_SH);
 
-    // Front paws slid far forward on the taskbar rim!
-    const reachX = lx(12.2 + amt * 3.8);
-    drawCapsuleBuf(cat, chestX + 1.5 * dir, chestY + 1.0, reachX - 1.4 * dir, baseY - 1.0, 1.25, C_CREAM_SH);
-    drawCapsuleBuf(cat, chestX + 2.2 * dir, chestY + 1.4, reachX, baseY - 1.0, 1.35, C_CREAM);
+    const reachX = lx(16.2 + amt * 4.8);
+    drawCapsuleBuf(cat, chestX + 2.0 * dir, chestY + 1.3, reachX - 1.9 * dir, baseY - 1.3, 1.65, C_CREAM_SH);
+    drawCapsuleBuf(cat, chestX + 2.9 * dir, chestY + 1.8, reachX, baseY - 1.3, 1.8, C_CREAM);
+    pawTicks.push([reachX + 0.8 * dir, baseY - 1.0]);
 
-    const hx = lx(7.8 + amt * 1.2);
-    const hy = baseY - 9.0 + amt * 1.5;
-    drawHeadOnCatBuf(hx, hy, 5.7, 4.8, 0.2 * amt, pose.earTwitch);
+    const hx = lx(10.4 + amt * 1.5 + gazeX * 1.1);
+    const hy = baseY - 12.0 + amt * 2.0 + gazeY * 0.7;
+    drawHeadOnCatBuf(hx, hy, 7.6, 6.4, 0.2 * amt, pose.earTwitch);
     faceSpec = {
       hx,
       hy,
-      rx: 5.7,
-      ry: 4.8,
-      eyeMode: amt > 0.45 ? 'happy' : 'open',
+      rx: 7.6,
+      ry: 6.4,
+      eyeMode: amt > 0.45 ? 'happy' : eyeLidMode(),
       yawn: amt > 0.55 ? (amt - 0.55) * 1.3 : 0,
       facingLookX: dir,
       facingLookY: 0,
       blush: true,
     };
   } else if (st === 'crouch') {
-    // Real feline stalking crouch: flattened chest, radar ears back, rapid hind butt-wiggle!
-    const wig = pose.wiggleOffset * 1.6;
-    const rumpX = lx(-7.2) + wig * 0.45;
-    const rumpY = baseY - 7.0 + Math.abs(wig) * 0.45;
-    const chestX = lx(4.0);
-    const chestY = baseY - 4.7;
+    const wig = pose.wiggleOffset * 2.1;
+    const rumpX = lx(-9.6) + wig * 0.45;
+    const rumpY = baseY - 9.3 + Math.abs(wig) * 0.55;
+    const chestX = lx(5.3);
+    const chestY = baseY - 6.3;
 
-    drawCurvedTail(rumpX - 2.6 * dir, rumpY + 0.6, 'stalk');
+    drawCurvedTail(rumpX - 3.2 * dir, rumpY + 0.8, 'stalk');
 
-    // Coiled hind legs shifting left-right with authentic butt-wiggle!
-    drawArticulatedLeg(rumpX - 1.2 * dir, rumpY + 1.8, lx(-8.8) - wig * 0.4, baseY - 1.0, -1.6, C_CREAM_SH, false);
-    drawArticulatedLeg(rumpX + 1.0 * dir, rumpY + 2.0, lx(-5.8) + wig * 0.5, baseY - 1.0, -1.8, C_CREAM, false);
+    drawArticulatedLeg(rumpX - 1.6 * dir, rumpY + 2.4, lx(-11.7) - wig * 0.45, baseY - 1.3, -2.1, C_CREAM_SH, false, true);
+    drawArticulatedLeg(rumpX + 1.3 * dir, rumpY + 2.6, lx(-7.7) + wig * 0.6, baseY - 1.3, -2.3, C_CREAM, false, true);
 
-    // Sleek low crouched hunter torso
-    drawCapsuleBuf(cat, rumpX, rumpY, chestX, chestY, 4.2, C_CREAM);
-    fillEllipseBuf(cat, lx(-1.4), baseY - 5.8, 9.2, 4.3, C_CREAM, C_CREAM_HI, C_CREAM_SH);
+    drawCapsuleBuf(cat, rumpX, rumpY, chestX, chestY, 5.6, C_CREAM);
+    fillEllipseBuf(cat, lx(-1.8), baseY - 7.7, 12.2, 5.7, C_CREAM, C_CREAM_HI, C_CREAM_SH, C_DEEP_SH);
 
-    // Front paws tucked tightly under shoulders ready to spring
-    drawArticulatedLeg(chestX + 0.4 * dir, chestY + 1.5, lx(6.8), baseY - 1.0, 1.2, C_CREAM_SH, true);
-    drawArticulatedLeg(chestX + 1.6 * dir, chestY + 1.6, lx(8.6), baseY - 1.0, 1.5, C_CREAM, true);
+    drawArticulatedLeg(chestX + 0.5 * dir, chestY + 2.0, lx(9.0), baseY - 1.3, 1.6, C_CREAM_SH, true, true);
+    drawArticulatedLeg(chestX + 2.1 * dir, chestY + 2.1, lx(11.4), baseY - 1.3, 1.9, C_CREAM, true, true);
 
-    const hx = lx(9.0);
-    const hy = baseY - 7.8;
-    drawHeadOnCatBuf(hx, hy, 5.9, 4.9, 0.72, pose.earTwitch);
+    const hx = lx(12.0 + gazeX * 1.0);
+    const hy = baseY - 10.4 + gazeY * 0.6;
+    drawHeadOnCatBuf(hx, hy, 7.8, 6.5, 0.72, pose.earTwitch);
     faceSpec = {
       hx,
       hy,
-      rx: 5.9,
-      ry: 4.9,
+      rx: 7.8,
+      ry: 6.5,
       eyeMode: 'alert',
       yawn: 0,
       facingLookX: dir,
       facingLookY: -0.3,
     };
   } else if (st === 'pounce') {
-    // 3-phase ballistic feline leap: stretched airborne arc -> cushioned squat landing
     const u = Math.min(1, pose.stateTime / Math.max(0.1, pose.stateDuration));
     const isAirborne = u < 0.74;
-    const pitch = isAirborne ? (0.38 - u) * 7.5 : 0; // rises up, then noses downward onto target
+    const pitch = isAirborne ? (0.38 - u) * 9.0 : 0;
 
-    const rumpX = lx(-7.2);
-    const rumpY = baseY - 8.2 + pitch * 0.55;
-    const chestX = lx(4.6);
-    const chestY = baseY - 8.8 - pitch * 0.55;
+    const rumpX = lx(-9.6);
+    const rumpY = baseY - 10.8 + pitch * 0.65;
+    const chestX = lx(6.1);
+    const chestY = baseY - 11.5 - pitch * 0.65;
 
-    drawCurvedTail(rumpX - 2.6 * dir, rumpY + 0.2, 'pounce');
+    drawCurvedTail(rumpX - 3.3 * dir, rumpY + 0.3, 'pounce');
 
     if (isAirborne) {
-      // Back legs kicked far behind, front paws reaching forward to catch!
-      drawCapsuleBuf(cat, rumpX, rumpY + 1.4, lx(-13.8), rumpY + 4.8, 1.3, C_CREAM_SH);
-      drawCapsuleBuf(cat, rumpX + 1.2 * dir, rumpY + 1.8, lx(-12.2), rumpY + 5.6, 1.35, C_CREAM);
-      drawCapsuleBuf(cat, chestX, chestY + 1.2, lx(12.2), chestY + 3.4, 1.25, C_CREAM_SH);
-      drawCapsuleBuf(cat, chestX + 1.2 * dir, chestY + 1.6, lx(13.8), chestY + 2.4, 1.35, C_CREAM);
+      drawCapsuleBuf(cat, rumpX, rumpY + 1.8, lx(-18.2), rumpY + 6.2, 1.7, C_CREAM_SH);
+      drawCapsuleBuf(cat, rumpX + 1.5 * dir, rumpY + 2.3, lx(-16.0), rumpY + 7.2, 1.8, C_CREAM);
+      drawCapsuleBuf(cat, chestX, chestY + 1.6, lx(16.0), chestY + 4.4, 1.65, C_CREAM_SH);
+      drawCapsuleBuf(cat, chestX + 1.5 * dir, chestY + 2.1, lx(18.2), chestY + 3.1, 1.8, C_CREAM);
     } else {
-      // Soft springy landing squat on taskbar rim
-      drawArticulatedLeg(rumpX, rumpY + 2.2, lx(-8.4), baseY - 1.0, -1.5, C_CREAM_SH, false);
-      drawArticulatedLeg(rumpX + 1.6 * dir, rumpY + 2.2, lx(-5.8), baseY - 1.0, -1.5, C_CREAM, false);
-      drawArticulatedLeg(chestX, chestY + 2.2, lx(6.8), baseY - 1.0, 1.4, C_CREAM_SH, true);
-      drawArticulatedLeg(chestX + 1.6 * dir, chestY + 2.2, lx(8.8), baseY - 1.0, 1.6, C_CREAM, true);
+      drawArticulatedLeg(rumpX, rumpY + 2.8, lx(-11.2), baseY - 1.3, -1.9, C_CREAM_SH, false, true);
+      drawArticulatedLeg(rumpX + 2.0 * dir, rumpY + 2.8, lx(-7.7), baseY - 1.3, -1.9, C_CREAM, false, true);
+      drawArticulatedLeg(chestX, chestY + 2.8, lx(9.0), baseY - 1.3, 1.8, C_CREAM_SH, true, true);
+      drawArticulatedLeg(chestX + 2.0 * dir, chestY + 2.8, lx(11.7), baseY - 1.3, 2.0, C_CREAM, true, true);
     }
 
-    // Elongated athletic mid-leap torso
-    drawCapsuleBuf(cat, rumpX, rumpY, chestX, chestY, 4.3, C_CREAM);
-    fillEllipseBuf(cat, (rumpX + chestX) * 0.5, (rumpY + chestY) * 0.5, 8.6, 4.3, C_CREAM, C_CREAM_HI, C_CREAM_SH);
+    drawCapsuleBuf(cat, rumpX, rumpY, chestX, chestY, 5.7, C_CREAM);
+    fillEllipseBuf(cat, (rumpX + chestX) * 0.5, (rumpY + chestY) * 0.5, 11.4, 5.7, C_CREAM, C_CREAM_HI, C_CREAM_SH, C_DEEP_SH);
 
-    const hx = lx(9.6);
-    const hy = chestY - 2.6;
-    drawHeadOnCatBuf(hx, hy, 5.8, 4.9, 0.3, 0);
+    const hx = lx(12.6);
+    const hy = chestY - 3.3;
+    drawHeadOnCatBuf(hx, hy, 7.6, 6.4, 0.3, 0);
     faceSpec = {
       hx,
       hy,
-      rx: 5.8,
-      ry: 4.9,
+      rx: 7.6,
+      ry: 6.4,
       eyeMode: 'alert',
       yawn: 0,
       facingLookX: dir,
       facingLookY: isAirborne ? -0.5 : 0.3,
+    };
+  } else if (st === 'chase') {
+    // Extended low bounding gallop dashing joyfully after the crimson butterfly
+    const gp = pose.gaitPhase;
+    const stretch = Math.sin(gp);
+    const rumpX = lx(-10.2);
+    const rumpY = baseY - 11.4 + stretch * 1.4;
+    const chestX = lx(6.8);
+    const chestY = baseY - 11.8 - stretch * 1.4;
+
+    drawCurvedTail(rumpX - 3.3 * dir, rumpY - 0.5, 'chase');
+
+    // Back legs driving strongly rearward
+    const backSwing = stretch * 7.8;
+    const frontSwing = -stretch * 8.2;
+    drawArticulatedLeg(rumpX - 1.0 * dir, rumpY + 2.4, lx(-10.5 - backSwing), baseY - 1.4 - Math.max(0, -stretch) * 4.2, -1.6, C_CREAM_SH, false);
+    drawArticulatedLeg(chestX - 0.8 * dir, chestY + 2.4, lx(7.4 - frontSwing), baseY - 1.4 - Math.max(0, stretch) * 4.8, 2.0, C_CREAM_SH, true);
+
+    drawCapsuleBuf(cat, rumpX, rumpY, chestX, chestY, 5.5, C_CREAM);
+    fillEllipseBuf(cat, lx(-1.4), (rumpY + chestY) * 0.5, 12.6, 5.6, C_CREAM, C_CREAM_HI, C_CREAM_SH, C_DEEP_SH);
+
+    drawArticulatedLeg(rumpX + 1.4 * dir, rumpY + 2.6, lx(-7.8 + backSwing * 0.7), baseY - 1.4 - Math.max(0, stretch) * 4.0, -1.4, C_CREAM, false);
+    drawArticulatedLeg(chestX + 1.4 * dir, chestY + 2.6, lx(10.0 + frontSwing * 0.8), baseY - 1.4 - Math.max(0, -stretch) * 5.0, 2.2, C_CREAM, true);
+
+    const hx = lx(13.2 + gazeX * 0.8);
+    const hy = chestY - 3.6 + gazeY * 0.6;
+    drawHeadOnCatBuf(hx, hy, 7.7, 6.5, 0.35, pose.earTwitch);
+    faceSpec = {
+      hx,
+      hy,
+      rx: 7.7,
+      ry: 6.5,
+      eyeMode: 'alert',
+      yawn: 0,
+      facingLookX: dir,
+      facingLookY: -0.25,
+      blush: true,
+    };
+  } else if (st === 'drag') {
+    // Scruff-lifted dangling posture: pinched neck tuft, wide startled eyes, tiny 'o' mouth, kicking paws
+    const kickA = Math.sin(nowMs * 0.022) * 3.4;
+    const kickB = Math.sin(nowMs * 0.022 + Math.PI * 0.7) * 3.4;
+    const kickC = Math.sin(nowMs * 0.022 + Math.PI * 1.3) * 3.0;
+    const kickD = Math.sin(nowMs * 0.022 + Math.PI * 1.9) * 3.0;
+
+    // Pendulum tail swinging loosely below
+    drawCurvedTail(lx(-4.0), baseY - 7.8, 'drag');
+
+    // Back dangling kicking legs (far + near)
+    drawCapsuleBuf(cat, lx(-3.5), baseY - 7.5, lx(-6.4) + kickA, baseY + 0.6 + Math.abs(kickA) * 0.25, 1.75, C_CREAM_SH);
+    drawCapsuleBuf(cat, lx(1.5), baseY - 7.5, lx(0.6) + kickB, baseY + 1.0 + Math.abs(kickB) * 0.25, 1.85, C_CREAM);
+
+    // Elongated softly swayed torso hanging from scruff
+    const torsoX = lx(-0.8 - pose.dragSway * 2.0);
+    const torsoY = baseY - 12.6;
+    fillEllipseBuf(cat, torsoX, torsoY, 7.8, 8.6, C_CREAM, C_CREAM_HI, C_CREAM_SH, C_DEEP_SH);
+
+    // Front dangling kicking paws
+    drawCapsuleBuf(cat, lx(2.4), baseY - 14.5, lx(7.4) + kickC, baseY - 6.6 + kickC * 0.4, 1.65, C_CREAM_SH);
+    drawCapsuleBuf(cat, lx(-2.4), baseY - 14.5, lx(-8.2) + kickD, baseY - 6.4 - kickD * 0.4, 1.75, C_CREAM);
+    toeBeans.push([lx(-8.2) + kickD, baseY - 6.4 - kickD * 0.4]);
+
+    // Pinched scruff fur tuft at nape above head
+    fillTriangleBuf(
+      cat,
+      lx(-2.5),
+      baseY - 22.8,
+      lx(2.5),
+      baseY - 22.8,
+      lx(0) - pose.dragSway * 1.4,
+      baseY - 27.6,
+      C_CREAM_HI
+    );
+
+    // Startled head with flattened ears
+    const hx = lx(0.4);
+    const hy = baseY - 20.4;
+    drawHeadOnCatBuf(hx, hy, 8.0, 6.7, 0.85, 0);
+    faceSpec = {
+      hx,
+      hy,
+      rx: 8.0,
+      ry: 6.7,
+      eyeMode: 'startled',
+      mouthMode: 'o',
+      yawn: 0,
+      facingLookX: dir,
+      facingLookY: 0,
+      blush: true,
+    };
+  } else if (st === 'drop_land') {
+    // Springy squash-and-stretch landing bounce + brief ear/head shake-off
+    const sx = pose.squashX;
+    const sy = pose.squashY;
+    const shakeX = pose.headTiltZ * 4.5;
+
+    drawCurvedTail(lx(-8.8 * sx), baseY - 3.6 * sy, 'sit');
+
+    // Squatting braced legs
+    fillEllipseBuf(cat, lx(-6.8 * sx), baseY - 1.6, 2.5, 1.5, C_CREAM_SH);
+    fillEllipseBuf(cat, lx(-3.2 * sx), baseY - 1.5, 2.4, 1.4, C_CREAM);
+    fillEllipseBuf(cat, lx(4.2 * sx), baseY - 1.5, 2.4, 1.4, C_CREAM_SH);
+    fillEllipseBuf(cat, lx(7.6 * sx), baseY - 1.5, 2.5, 1.5, C_CREAM);
+    pawTicks.push([lx(8.4 * sx), baseY - 1.1]);
+
+    // Squashed plump body
+    fillEllipseBuf(cat, lx(0), baseY - 6.8 * sy, 11.4 * sx, 6.4 * sy, C_CREAM, C_CREAM_HI, C_CREAM_SH, C_DEEP_SH);
+
+    const hx = lx(3.2 + shakeX);
+    const hy = baseY - 13.6 * sy - 1.5;
+    drawHeadOnCatBuf(hx, hy, 8.1 * (0.94 + sx * 0.06), 6.7 * (0.92 + sy * 0.08), 0.32, Math.sin(pose.stateTime * 36) * 0.6);
+    faceSpec = {
+      hx,
+      hy,
+      rx: 8.1,
+      ry: 6.7,
+      eyeMode: pose.blinkAmount > 0.35 ? 'blink' : 'happy',
+      yawn: 0,
+      facingLookX: dir,
+      facingLookY: 0,
+      blush: true,
     };
   } else if (
     st === 'play' ||
     st === 'watch' ||
     st === 'groom' ||
     st === 'hat' ||
+    st === 'knead' ||
     st === 'pet'
   ) {
-    // Expressive seated feline silhouette (upright haunches, curved tail, dynamic front paws)
-    const sitBounce = st === 'pet' ? Math.sin(pose.stateTime * 15) * 0.7 : 0;
-    const bodyY = baseY - 7.8 - sitBounce;
+    // Expressive seated feline silhouette (upright haunches, chest fluff, 8-seg tail)
+    const sitBounce =
+      st === 'pet'
+        ? Math.sin(pose.stateTime * 15) * 0.9
+        : st === 'knead'
+          ? Math.sin(pose.stateTime * 11) * 0.45
+          : 0;
+    const bodyY = baseY - 10.4 - sitBounce;
 
-    drawCurvedTail(lx(-6.6), baseY - 2.5, st === 'pet' ? 'upright' : 'sit');
+    drawCurvedTail(lx(-8.8), baseY - 3.3, st === 'pet' ? 'upright' : 'sit');
 
-    // Rounded seated haunches & upright pear-shaped chest
-    fillEllipseBuf(cat, lx(-2.4), baseY - 5.4, 6.2, 4.7, C_CREAM, C_CREAM_HI, C_CREAM_SH);
-    fillEllipseBuf(cat, lx(1.4), bodyY, 5.7, 5.9, C_CREAM, C_CREAM_HI, C_CREAM_SH);
-    // Tucked back paw visible on ground
-    fillEllipseBuf(cat, lx(-4.2), baseY - 1.1, 2.3, 1.25, C_CREAM_SH);
+    // Rounded seated haunches & upright pear-shaped chest with belly tuft
+    fillEllipseBuf(cat, lx(-3.2), baseY - 7.2, 8.3, 6.3, C_CREAM, C_CREAM_HI, C_CREAM_SH, C_DEEP_SH);
+    fillEllipseBuf(cat, lx(1.9), bodyY, 7.6, 7.8, C_CREAM, C_CREAM_HI, C_CREAM_SH, C_DEEP_SH);
+    fillEllipseBuf(cat, lx(3.4), baseY - 8.2 - sitBounce * 0.6, 3.6, 4.2, C_CREAM_HI);
+    // Tucked back paw
+    fillEllipseBuf(cat, lx(-5.6), baseY - 1.5, 3.0, 1.65, C_CREAM_SH);
+    pawTicks.push([lx(-4.2), baseY - 1.1]);
 
-    // Front paws tailored to each seated behavior
     if (st === 'play') {
-      // Alternating lively paw swipes batting at taskbar icons!
       const swipeA = Math.max(0, Math.sin(pose.pawBatPhase));
       const swipeB = Math.max(0, Math.sin(pose.pawBatPhase + Math.PI));
-      // Supporting / secondary paw
       drawCapsuleBuf(
         cat,
-        lx(3.6),
-        baseY - 6.6,
-        lx(5.8 + swipeB * 4.4),
-        baseY - 1.2 - swipeB * 6.8,
-        1.3,
+        lx(4.8),
+        baseY - 8.8,
+        lx(7.7 + swipeB * 5.8),
+        baseY - 1.6 - swipeB * 9.0,
+        1.7,
         C_CREAM_SH
       );
-      // Primary batting paw reaching forward & up!
       drawCapsuleBuf(
         cat,
-        lx(4.6),
-        baseY - 7.2,
-        lx(7.2 + swipeA * 6.2),
-        baseY - 1.3 - swipeA * 9.5,
-        1.4,
+        lx(6.1),
+        baseY - 9.6,
+        lx(9.6 + swipeA * 8.2),
+        baseY - 1.7 - swipeA * 12.6,
+        1.85,
         C_CREAM
       );
       if (swipeA > 0.55) {
-        toeBeans.push([lx(7.2 + swipeA * 6.2), baseY - 1.3 - swipeA * 9.5]);
+        toeBeans.push([lx(9.6 + swipeA * 8.2), baseY - 1.7 - swipeA * 12.6]);
       }
+    } else if (st === 'knead') {
+      // Cozy alternating biscuit-pressing front paws squishing the glass rim
+      const pressA = Math.sin(pose.pawBatPhase);
+      const pressB = Math.sin(pose.pawBatPhase + Math.PI);
+      const pawAY = baseY - 1.3 - Math.max(0, pressA) * 3.1;
+      const pawBY = baseY - 1.3 - Math.max(0, pressB) * 3.1;
+      drawCapsuleBuf(cat, lx(3.6), baseY - 8.4, lx(6.4 + pressA * 0.6), pawAY, 1.75, C_CREAM_SH);
+      drawCapsuleBuf(cat, lx(6.0), baseY - 8.6, lx(9.4 + pressB * 0.6), pawBY, 1.85, C_CREAM);
+      fillEllipseBuf(cat, lx(6.8 + pressA * 0.6), pawAY, 2.1, 1.35, C_CREAM_SH);
+      fillEllipseBuf(cat, lx(9.8 + pressB * 0.6), pawBY, 2.2, 1.35, C_CREAM);
+      if (pressA <= 0) pawTicks.push([lx(7.8), baseY - 1.0]);
+      if (pressB <= 0) pawTicks.push([lx(10.8), baseY - 1.0]);
     } else if (st === 'groom') {
-      // Iconic cat paw-lick & ear-wash gesture!
       const wash = Math.sin(pose.pawBatPhase);
-      // Left front paw resting neatly on rim
-      drawCapsuleBuf(cat, lx(3.2), baseY - 6.4, lx(4.6), baseY - 1.1, 1.3, C_CREAM_SH);
-      // Right front paw lifted to cheek & ear rhythmically
-      const pawX = lx(5.6 + Math.cos(pose.pawBatPhase) * 1.4);
-      const pawY = baseY - 11.8 + wash * 2.3;
-      drawCapsuleBuf(cat, lx(4.4), baseY - 7.2, pawX, pawY, 1.35, C_CREAM);
+      drawCapsuleBuf(cat, lx(4.2), baseY - 8.5, lx(6.1), baseY - 1.4, 1.7, C_CREAM_SH);
+      const pawX = lx(7.4 + Math.cos(pose.pawBatPhase) * 1.9);
+      const pawY = baseY - 15.6 + wash * 3.0;
+      drawCapsuleBuf(cat, lx(5.8), baseY - 9.6, pawX, pawY, 1.8, C_CREAM);
       toeBeans.push([pawX, pawY]);
     } else if (st === 'hat') {
-      // Konyara peeking under the giant straw hat & tapping the brim with one paw!
       const lift = Math.max(0, Math.sin(pose.pawBatPhase));
-      drawCapsuleBuf(cat, lx(3.2), baseY - 6.4, lx(4.8), baseY - 1.1, 1.3, C_CREAM_SH);
+      drawCapsuleBuf(cat, lx(4.2), baseY - 8.5, lx(6.4), baseY - 1.4, 1.7, C_CREAM_SH);
       drawCapsuleBuf(
         cat,
-        lx(4.6),
-        baseY - 7.0,
-        lx(6.4 + lift * 1.8),
-        baseY - 12.2 - lift * 4.2,
-        1.35,
+        lx(6.1),
+        baseY - 9.3,
+        lx(8.5 + lift * 2.4),
+        baseY - 16.2 - lift * 5.6,
+        1.8,
         C_CREAM
       );
     } else {
-      // Neat upright seated paws ('watch', 'pet')
-      drawCapsuleBuf(cat, lx(2.8), baseY - 6.2, lx(4.4), baseY - 1.1, 1.3, C_CREAM_SH);
-      drawCapsuleBuf(cat, lx(4.6), baseY - 6.4, lx(6.4), baseY - 1.1, 1.35, C_CREAM);
+      drawCapsuleBuf(cat, lx(3.7), baseY - 8.2, lx(5.8), baseY - 1.4, 1.7, C_CREAM_SH);
+      drawCapsuleBuf(cat, lx(6.1), baseY - 8.5, lx(8.5), baseY - 1.4, 1.8, C_CREAM);
+      pawTicks.push([lx(9.4), baseY - 1.1]);
     }
 
-    const headBobY = st === 'groom' ? Math.sin(pose.pawBatPhase) * 0.9 : 0;
-    const hx = lx(2.6 + (st === 'play' ? 1.2 : 0));
-    const hy = baseY - 15.2 - sitBounce + headBobY;
-    drawHeadOnCatBuf(hx, hy, 6.2, 5.2, st === 'hat' ? 0.55 : 0.08, pose.earTwitch);
-    creamInnerEarDot = [hx - 3.6 * dir, hy - 5.2];
+    const headBobY =
+      st === 'groom'
+        ? Math.sin(pose.pawBatPhase) * 1.2
+        : st === 'knead'
+          ? Math.sin(pose.pawBatPhase * 0.5) * 0.65
+          : 0;
+    const hx = lx(3.4 + (st === 'play' ? 1.6 : 0) + gazeX * 1.4);
+    const hy = baseY - 20.1 - sitBounce + headBobY + gazeY * 0.9;
+    drawHeadOnCatBuf(hx, hy, 8.2, 6.9, st === 'hat' ? 0.55 : st === 'knead' ? 0.2 : 0.08, pose.earTwitch);
 
     const bfDx = pose.butterflyX - pose.xPx;
     const bfDy = pose.butterflyY - 24;
@@ -793,10 +1069,10 @@ function render8BitCatFrame(
     faceSpec = {
       hx,
       hy,
-      rx: 6.2,
-      ry: 5.2,
+      rx: 8.2,
+      ry: 6.9,
       eyeMode:
-        st === 'pet'
+        st === 'pet' || st === 'knead'
           ? 'happy'
           : st === 'groom'
             ? Math.sin(pose.pawBatPhase * 0.5) > -0.2
@@ -804,85 +1080,71 @@ function render8BitCatFrame(
               : 'open'
             : st === 'hat'
               ? 'curious'
-              : pose.blinkAmount > 0.55
-                ? 'blink'
-                : 'open',
+              : eyeLidMode(),
       yawn: 0,
       facingLookX: st === 'watch' ? Math.sign(bfDx || dir) : dir,
       facingLookY: st === 'watch' || st === 'hat' ? (bfDy > 0 ? -1 : 0) : 0,
-      hatVisible: st === 'hat',
-      blush: st === 'pet' || st === 'groom',
+      blush: st === 'pet' || st === 'knead' || st === 'groom',
+      purrArcs: st === 'pet' || st === 'knead',
     };
 
     if (st === 'hat' && pose.hatWeight > 0.08) {
       strawHat = {
-        x: hx - 0.6 * dir,
-        y: hy - 5.0 - (1 - pose.hatWeight) * 9,
+        x: hx - 0.8 * dir,
+        y: hy - 6.6 - (1 - pose.hatWeight) * 11,
         scale: pose.hatWeight,
-        tilt: Math.sin(pose.pawBatPhase) * 0.8,
+        tilt: Math.sin(pose.pawBatPhase) * 1.0,
       };
     }
   } else {
-    // =========================================================================
     // DEFAULT / 'walk': AUTHENTIC 4-BEAT DIRECT-REGISTERING FELINE WALK & TROT
-    // Phase sequence: Back-Left (0) -> Front-Left (0.5π) -> Back-Right (π) -> Front-Right (1.5π)
-    // =========================================================================
     const gp = pose.gaitPhase;
-    const strideAmt = 3.2 + pose.gaitSpeedRatio * 2.5; // dynamic stride length matching speed
-    const liftAmt = 2.0 + pose.gaitSpeedRatio * 1.4;   // crisp paw lift during swing phase
+    const strideAmt = 4.2 + pose.gaitSpeedRatio * 3.3;
+    const liftAmt = 2.6 + pose.gaitSpeedRatio * 1.8;
 
-    // Subtle feline shoulder & hip alternation (spine flows smoothly without hopping)
-    const hipBob = Math.sin(gp) * 0.7;
-    const shoulderBob = Math.sin(gp + Math.PI * 0.65) * 0.7;
+    const hipBob = Math.sin(gp) * 0.9;
+    const shoulderBob = Math.sin(gp + Math.PI * 0.65) * 0.9;
 
-    const rumpX = lx(-6.8);
-    const rumpY = baseY - 9.4 + hipBob;
-    const chestX = lx(4.6);
-    const chestY = baseY - 9.6 + shoulderBob;
+    const rumpX = lx(-9.0);
+    const rumpY = baseY - 12.5 + hipBob;
+    const chestX = lx(6.1);
+    const chestY = baseY - 12.8 + shoulderBob;
 
-    // Helper computing foot X/Y for a single feline leg at a given gait phase offset
     const evalFoot = (anchorX: number, phaseOffset: number, isFront: boolean) => {
       const ph = gp + phaseOffset;
       const swing = Math.sin(ph);
-      const lift = Math.max(0, Math.cos(ph)); // lifted during forward swing, flat on rim during stance!
+      const lift = Math.max(0, Math.cos(ph));
       const fx = anchorX + swing * strideAmt * dir;
-      const fy = baseY - 1.0 - lift * liftAmt;
-      // Knees bend authentically: front elbows/wrists flex forward, hind hocks flex backward
-      const kneeBend = isFront ? 1.1 + lift * 1.0 : -1.2 + swing * 0.6;
+      const fy = baseY - 1.3 - lift * liftAmt;
+      const kneeBend = isFront ? 1.4 + lift * 1.3 : -1.6 + swing * 0.8;
       return { fx, fy, kneeBend };
     };
 
-    // 1. Far legs (shaded #daccb5) drawn BEFORE torso for authentic depth
-    const backLeft = evalFoot(lx(-6.6), 0, false);
-    const frontLeft = evalFoot(lx(4.4), Math.PI * 0.5, true);
-    drawArticulatedLeg(rumpX - 0.8 * dir, rumpY + 2.2, backLeft.fx, backLeft.fy, backLeft.kneeBend, C_CREAM_SH, false);
-    drawArticulatedLeg(chestX - 0.6 * dir, chestY + 2.2, frontLeft.fx, frontLeft.fy, frontLeft.kneeBend, C_CREAM_SH, true);
+    const backLeft = evalFoot(lx(-8.8), 0, false);
+    const frontLeft = evalFoot(lx(5.8), Math.PI * 0.5, true);
+    drawArticulatedLeg(rumpX - 1.0 * dir, rumpY + 2.9, backLeft.fx, backLeft.fy, backLeft.kneeBend, C_CREAM_SH, false, true);
+    drawArticulatedLeg(chestX - 0.8 * dir, chestY + 2.9, frontLeft.fx, frontLeft.fy, frontLeft.kneeBend, C_CREAM_SH, true, true);
 
-    // 2. Dynamic S-curve "?" upright happy tail
-    drawCurvedTail(rumpX - 2.6 * dir, rumpY - 0.8, 'upright');
+    drawCurvedTail(rumpX - 3.4 * dir, rumpY - 1.0, 'upright');
 
-    // 3. Sleek supple feline torso (slightly arched back, tapered waist)
-    drawCapsuleBuf(cat, rumpX, rumpY, chestX, chestY, 4.3, C_CREAM);
-    fillEllipseBuf(cat, lx(-1.2), baseY - 9.6 + (hipBob + shoulderBob) * 0.5, 8.8, 4.6, C_CREAM, C_CREAM_HI, C_CREAM_SH);
+    drawCapsuleBuf(cat, rumpX, rumpY, chestX, chestY, 5.7, C_CREAM);
+    fillEllipseBuf(cat, lx(-1.6), baseY - 12.8 + (hipBob + shoulderBob) * 0.5, 11.7, 6.1, C_CREAM, C_CREAM_HI, C_CREAM_SH, C_DEEP_SH);
 
-    // 4. Near legs (bright cream #f4ead6) drawn OVER torso lower flank!
-    const backRight = evalFoot(lx(-6.2), Math.PI, false);
-    const frontRight = evalFoot(lx(5.0), Math.PI * 1.5, true);
-    drawArticulatedLeg(rumpX + 0.8 * dir, rumpY + 2.4, backRight.fx, backRight.fy, backRight.kneeBend, C_CREAM, false);
-    drawArticulatedLeg(chestX + 0.8 * dir, chestY + 2.4, frontRight.fx, frontRight.fy, frontRight.kneeBend, C_CREAM, true);
+    const backRight = evalFoot(lx(-8.2), Math.PI, false);
+    const frontRight = evalFoot(lx(6.6), Math.PI * 1.5, true);
+    drawArticulatedLeg(rumpX + 1.0 * dir, rumpY + 3.2, backRight.fx, backRight.fy, backRight.kneeBend, C_CREAM, false, true);
+    drawArticulatedLeg(chestX + 1.0 * dir, chestY + 3.2, frontRight.fx, frontRight.fy, frontRight.kneeBend, C_CREAM, true, true);
 
-    // 5. Stabilized feline head held forward & alert
-    const hx = lx(9.2);
-    const hy = baseY - 13.4 + shoulderBob * 0.35;
-    drawHeadOnCatBuf(hx, hy, 5.9, 5.0, 0.05, pose.earTwitch);
-    creamInnerEarDot = [hx - 3.6 * dir, hy - 4.9];
+    const hx = lx(12.2 + gazeX * 1.2);
+    const hy = baseY - 17.8 + shoulderBob * 0.45 + gazeY * 0.8;
+    drawHeadOnCatBuf(hx, hy, 7.9, 6.6, 0.05, pose.earTwitch);
 
     faceSpec = {
       hx,
       hy,
-      rx: 5.9,
-      ry: 5.0,
-      eyeMode: pose.blinkAmount > 0.55 ? 'blink' : 'open',
+      rx: 7.9,
+      ry: 6.6,
+      eyeMode: eyeLidMode(),
       yawn: 0,
       facingLookX: dir,
       facingLookY: 0,
@@ -890,10 +1152,8 @@ function render8BitCatFrame(
   }
 
   // =========================================================================
-  // 3. AUTOMATIC 1PX SUMI-INK 8-BIT PIXEL OUTLINE PASS OVER CAT SILHOUETTE
+  // 3. AUTOMATIC 1PX SUMI-INK / TWILIGHT-INDIGO OUTLINE PASS
   // =========================================================================
-  // Writes crisp #1d1917 pixels into `overlay` wherever an empty pixel touches
-  // a filled pixel in `cat` (4-connected NES/GBC outline style).
   for (let y = 1; y < PIXEL_H - 1; y++) {
     const rowOff = y * PIXEL_W;
     for (let x = 1; x < PIXEL_W - 1; x++) {
@@ -911,52 +1171,92 @@ function render8BitCatFrame(
   }
 
   // =========================================================================
-  // 4. INTERIOR FACIAL DETAILS, PINK TOE-BEANS & WOVEN STRAW HAT (CRISP 8-BIT)
+  // 4. DARK-MODE EAR RIM HIGHLIGHT, FACIAL DETAILS, TOE-BEANS & STRAW HAT
   // =========================================================================
-  if (creamInnerEarDot) {
-    setBufPx(overlay, creamInnerEarDot[0], creamInnerEarDot[1], C_PINK);
+  if (earAnchors.blackEar) {
+    const { tipX, tipY, outerX, outerY } = earAnchors.blackEar;
+    const totalLen = Math.max(1, Math.hypot(outerX - tipX, outerY - tipY));
+    const maxLen = isDark ? Math.min(totalLen, 4.6) : Math.min(totalLen, 2.2);
+    const steps = Math.max(2, Math.ceil(maxLen * 1.5));
+    for (let i = 0; i <= steps; i++) {
+      const t = ((i / steps) * maxLen) / totalLen;
+      const rx = tipX + (outerX - tipX) * t;
+      const ry = tipY + (outerY - tipY) * t;
+      setBufPx(overlay, rx, ry, C_BLACK_RIM);
+      if (isDark && i <= 2) {
+        setBufPx(overlay, rx - dir, ry, C_BLACK_RIM);
+      }
+    }
   }
 
-  // Paint pink pixel toe-beans on lifted paws
+  if (earAnchors.creamInner) {
+    setBufPx(overlay, earAnchors.creamInner.x, earAnchors.creamInner.y, C_PINK);
+    setBufPx(overlay, earAnchors.creamInner.x, earAnchors.creamInner.y + 1, C_CREAM_SH);
+  }
+
+  for (const [tx, ty] of pawTicks) {
+    setBufPx(overlay, tx, ty, C_DEEP_SH);
+  }
+
   for (const [bx, by] of toeBeans) {
     setBufPx(overlay, bx, by, C_PINK);
+    setBufPx(overlay, bx + 1, by, C_PINK);
   }
 
-  // Face rendering (anchored to faceSpec.hx / hy, offset forward in facing direction)
-  const faceX = faceSpec.hx + 1.5 * dir;
-  const faceY = faceSpec.hy + 0.2;
-  const leftEyeX = faceX - 2.3 * dir;
-  const rightEyeX = faceX + 2.3 * dir;
-  const eyeY = faceY - 0.8;
+  // Face rendering (anchored to head center + subtle gaze shift)
+  const faceX = faceSpec.hx + 1.9 * dir + gazeX * 0.6;
+  const faceY = faceSpec.hy + 0.3 + gazeY * 0.35;
+  const leftEyeX = faceX - 3.0 * dir;
+  const rightEyeX = faceX + 3.0 * dir;
+  const eyeY = faceY - 1.0;
 
   if (faceSpec.eyeMode === 'sleep') {
-    // Peaceful sleeping closed-eye arcs
     for (const ex of [leftEyeX, rightEyeX]) {
       setBufPx(overlay, ex - 1, eyeY, C_INK);
       setBufPx(overlay, ex, eyeY + 1, C_INK);
       setBufPx(overlay, ex + 1, eyeY, C_INK);
     }
   } else if (faceSpec.eyeMode === 'happy') {
-    // Joyful ^ ^ pixel arcs when petted or yawning
     for (const ex of [leftEyeX, rightEyeX]) {
       setBufPx(overlay, ex - 1, eyeY + 1, C_INK);
       setBufPx(overlay, ex, eyeY, C_INK);
       setBufPx(overlay, ex + 1, eyeY + 1, C_INK);
     }
   } else if (faceSpec.eyeMode === 'blink') {
-    // Natural horizontal cat blink line
     for (const ex of [leftEyeX, rightEyeX]) {
       setBufPx(overlay, ex - 1, eyeY, C_INK);
       setBufPx(overlay, ex, eyeY, C_INK);
       setBufPx(overlay, ex + 1, eyeY, C_INK);
     }
-  } else {
-    // Expressive Konyara eyes (alert wide or half-lidded relaxed Ghibli eyes!)
-    const lookDx = faceSpec.facingLookX >= 0 ? 1 : 0;
-    const lookDy = faceSpec.facingLookY < -0.2 ? -1 : 0;
+  } else if (faceSpec.eyeMode === 'half') {
+    // Smooth mid-blink half-closed eyelid frame
     for (const ex of [leftEyeX, rightEyeX]) {
-      if (faceSpec.eyeMode === 'alert') {
-        // Wide hunter eyes with bright catchlight!
+      setBufPx(overlay, ex - 1, eyeY, C_INK);
+      setBufPx(overlay, ex, eyeY, C_INK);
+      setBufPx(overlay, ex + 1, eyeY, C_INK);
+      setBufPx(overlay, ex - 1, eyeY + 1, C_WHITE);
+      setBufPx(overlay, ex, eyeY + 1, C_INK);
+      setBufPx(overlay, ex + 1, eyeY + 1, C_WHITE);
+    }
+  } else {
+    const pupilDx = Math.round(Math.max(-1, Math.min(1, gazeX || (faceSpec.facingLookX >= 0 ? 0 : -1))));
+    const pupilDy = Math.round(Math.max(-1, Math.min(1, gazeY || (faceSpec.facingLookY < -0.2 ? -1 : 0))));
+    for (const ex of [leftEyeX, rightEyeX]) {
+      if (faceSpec.eyeMode === 'startled') {
+        // Wide startled scruff-lift eyes with tiny pin pupils
+        setBufPx(overlay, ex - 1, eyeY - 1, C_INK);
+        setBufPx(overlay, ex, eyeY - 1, C_INK);
+        setBufPx(overlay, ex + 1, eyeY - 1, C_INK);
+        setBufPx(overlay, ex - 1, eyeY, C_WHITE);
+        setBufPx(overlay, ex, eyeY, C_WHITE);
+        setBufPx(overlay, ex + 1, eyeY, C_WHITE);
+        setBufPx(overlay, ex - 1, eyeY + 1, C_WHITE);
+        setBufPx(overlay, ex, eyeY + 1, C_INK);
+        setBufPx(overlay, ex + 1, eyeY + 1, C_WHITE);
+        setBufPx(overlay, ex - 1, eyeY + 2, C_INK);
+        setBufPx(overlay, ex, eyeY + 2, C_INK);
+        setBufPx(overlay, ex + 1, eyeY + 2, C_INK);
+      } else if (faceSpec.eyeMode === 'alert') {
         setBufPx(overlay, ex - 1, eyeY - 1, C_INK);
         setBufPx(overlay, ex, eyeY - 1, C_INK);
         setBufPx(overlay, ex + 1, eyeY - 1, C_INK);
@@ -966,90 +1266,142 @@ function render8BitCatFrame(
         setBufPx(overlay, ex - 1, eyeY + 1, C_INK);
         setBufPx(overlay, ex, eyeY + 1, C_INK);
         setBufPx(overlay, ex + 1, eyeY + 1, C_INK);
-        setBufPx(overlay, ex + (dir > 0 ? 0 : 0), eyeY + lookDy, C_INK);
+        setBufPx(overlay, ex + Math.max(-1, Math.min(1, pupilDx)), eyeY + (pupilDy < 0 ? -1 : 0), C_INK);
       } else {
-        // Signature calm Ghibli half-lidded eyes with crisp pixel pupil
+        // Signature calm Ghibli eyes with gaze-shifting pupil & bright catchlight
         setBufPx(overlay, ex - 1, eyeY - 1, C_INK);
         setBufPx(overlay, ex, eyeY - 1, C_INK);
         setBufPx(overlay, ex + 1, eyeY - 1, C_INK);
         setBufPx(overlay, ex - 1, eyeY, C_WHITE);
         setBufPx(overlay, ex, eyeY, C_WHITE);
         setBufPx(overlay, ex + 1, eyeY, C_WHITE);
-        setBufPx(overlay, ex + (lookDx ? 0 : -1) + (dir > 0 ? 0 : 0), eyeY + lookDy, C_INK);
-        setBufPx(overlay, ex, eyeY + 1, C_DEEP_SH);
+        setBufPx(overlay, ex + pupilDx, eyeY, C_INK);
+        setBufPx(overlay, ex - (pupilDx >= 0 ? 1 : 0), eyeY, C_WHITE);
+        setBufPx(overlay, ex, eyeY + 1, pupilDy > 0 ? C_INK : C_DEEP_SH);
       }
     }
   }
 
-  // Cute pink nose & tiny mouth or wide cozy yawn
-  const noseX = faceX + 0.2 * dir;
-  const noseY = faceY + 0.9;
+  // Cute pink nose & mouth (cat ':3', startled 'o', or wide cozy yawn)
+  const noseX = faceX + 0.3 * dir;
+  const noseY = faceY + 1.2;
   setBufPx(overlay, noseX, noseY, C_PINK);
 
   if (faceSpec.yawn > 0.12) {
-    const yr = 1.1 + faceSpec.yawn * 1.45;
-    fillEllipseBuf(overlay, noseX, noseY + 1.8, yr * 0.9, yr, C_INK);
-    fillEllipseBuf(overlay, noseX, noseY + 1.8, Math.max(0.5, yr * 0.55), Math.max(0.6, yr * 0.65), C_YAWN);
+    const yr = 1.45 + faceSpec.yawn * 1.9;
+    fillEllipseBuf(overlay, noseX, noseY + 2.3, yr * 0.9, yr, C_INK);
+    fillEllipseBuf(overlay, noseX, noseY + 2.3, Math.max(0.6, yr * 0.55), Math.max(0.7, yr * 0.65), C_YAWN);
+  } else if (faceSpec.mouthMode === 'o') {
+    setBufPx(overlay, noseX, noseY + 1.5, C_INK);
+    setBufPx(overlay, noseX, noseY + 2.5, C_YAWN);
   } else {
-    // Classic ":3" tiny cat mouth dot
-    setBufPx(overlay, noseX - 0.5 * dir, noseY + 1.1, C_INK);
-    setBufPx(overlay, noseX + 0.7 * dir, noseY + 1.1, C_INK);
+    setBufPx(overlay, noseX - 0.8 * dir, noseY + 1.3, C_INK);
+    setBufPx(overlay, noseX + 0.9 * dir, noseY + 1.3, C_INK);
   }
 
   // Rosy Ghibli cheek blush pixels
-  if (faceSpec.blush || st === 'walk' || st === 'play') {
-    setBufPx(overlay, faceX - 3.6 * dir, faceY + 1.0, C_PINK);
-    setBufPx(overlay, faceX + 3.8 * dir, faceY + 1.0, C_PINK);
+  if (faceSpec.blush || st === 'walk' || st === 'play' || st === 'chase') {
+    setBufPx(overlay, faceX - 4.7 * dir, faceY + 1.2, C_PINK);
+    setBufPx(overlay, faceX + 4.9 * dir, faceY + 1.2, C_PINK);
   }
 
-  // Crisp 1px sumi-ink whiskers on left & right of cheeks
-  drawLineBuf(overlay, faceX - 4.5 * dir, faceY + 0.3, faceX - 7.0 * dir, faceY - 0.2, C_INK);
-  drawLineBuf(overlay, faceX - 4.5 * dir, faceY + 1.6, faceX - 6.8 * dir, faceY + 2.1, C_INK);
-  drawLineBuf(overlay, faceX + 4.5 * dir, faceY + 0.3, faceX + 7.0 * dir, faceY - 0.2, C_INK);
-  drawLineBuf(overlay, faceX + 4.5 * dir, faceY + 1.6, faceX + 6.8 * dir, faceY + 2.1, C_INK);
+  // Finer 3-whisker fan on each cheek
+  drawLineBuf(overlay, faceX - 5.8 * dir, faceY + 0.1, faceX - 9.2 * dir, faceY - 0.7, C_INK);
+  drawLineBuf(overlay, faceX - 5.8 * dir, faceY + 1.2, faceX - 9.0 * dir, faceY + 1.2, C_INK);
+  drawLineBuf(overlay, faceX - 5.7 * dir, faceY + 2.3, faceX - 8.6 * dir, faceY + 3.0, C_INK);
+  drawLineBuf(overlay, faceX + 5.8 * dir, faceY + 0.1, faceX + 9.2 * dir, faceY - 0.7, C_INK);
+  drawLineBuf(overlay, faceX + 5.8 * dir, faceY + 1.2, faceX + 9.0 * dir, faceY + 1.2, C_INK);
+  drawLineBuf(overlay, faceX + 5.7 * dir, faceY + 2.3, faceX + 8.6 * dir, faceY + 3.0, C_INK);
 
-  // Woven 8-bit Straw Hat with Bright Crimson Ribbon ('hat' state!)
+  // 2-frame purr vibration arcs flanking cheeks in 'pet' and 'knead'
+  if (faceSpec.purrArcs) {
+    const phase = Math.floor(nowMs / 120) % 2;
+    const arcOff = 7.4 + phase * 1.1;
+    for (const side of [-1, 1]) {
+      const ax = faceX + side * arcOff;
+      setBufPx(overlay, ax, faceY - 1.5, C_PURR_LINE);
+      setBufPx(overlay, ax + side * 0.8, faceY, C_PURR_LINE);
+      setBufPx(overlay, ax, faceY + 1.5, C_PURR_LINE);
+    }
+  }
+
+  // Detailed Woven 8-bit Straw Hat with Crown Highlight & Fluttering Vermilion Ribbon Tails
   if (strawHat && strawHat.scale > 0.1) {
     const s = strawHat.scale;
     const hatX = strawHat.x;
     const hatY = strawHat.y;
-    const brimRx = 12.2 * s;
-    const crownRx = 6.0 * s;
-    const crownRy = 4.6 * s;
+    const brimRx = 15.8 * s;
+    const crownRx = 7.8 * s;
+    const crownRy = 5.9 * s;
 
-    // Hat outline + straw crown
-    fillEllipseBuf(overlay, hatX, hatY - 2.0 * s, crownRx + 1, crownRy + 1, C_INK);
-    fillEllipseBuf(overlay, hatX, hatY - 2.0 * s, crownRx, crownRy, C_STRAW, C_STRAW, C_STRAW_SH);
+    // Hat outline + straw crown with sunlit highlight band
+    fillEllipseBuf(overlay, hatX, hatY - 2.6 * s, crownRx + 1.2, crownRy + 1.2, C_INK);
+    fillEllipseBuf(overlay, hatX, hatY - 2.6 * s, crownRx, crownRy, C_STRAW, C_STRAW_HI, C_STRAW_SH);
     // Bold crimson ribbon band around crown
     for (let dx = -Math.round(crownRx); dx <= Math.round(crownRx); dx++) {
-      setBufPx(overlay, hatX + dx, hatY - 1.2 * s, C_RED);
-      setBufPx(overlay, hatX + dx, hatY - 0.2 * s, C_RED);
+      setBufPx(overlay, hatX + dx, hatY - 1.5 * s, C_RED);
+      setBufPx(overlay, hatX + dx, hatY - 0.5 * s, C_RED);
     }
     // Wide woven straw brim with 1px ink rim
-    fillEllipseBuf(overlay, hatX, hatY + 0.9 * s + strawHat.tilt * 0.3, brimRx + 1, 2.3 * s, C_INK);
+    fillEllipseBuf(overlay, hatX, hatY + 1.2 * s + strawHat.tilt * 0.4, brimRx + 1.2, 2.9 * s, C_INK);
     fillEllipseBuf(
       overlay,
       hatX,
-      hatY + 0.9 * s + strawHat.tilt * 0.3,
+      hatY + 1.2 * s + strawHat.tilt * 0.4,
       brimRx,
-      1.4 * s,
+      1.8 * s,
       C_STRAW,
-      C_STRAW,
+      C_STRAW_HI,
       C_STRAW_SH
     );
-    // Subtle 8-bit straw weave stitch dashes on crown
-    setBufPx(overlay, hatX - 2, hatY - 3.6 * s, C_STRAW_SH);
-    setBufPx(overlay, hatX + 1, hatY - 4.2 * s, C_STRAW_SH);
-    setBufPx(overlay, hatX + 3, hatY - 2.8 * s, C_STRAW_SH);
+    // Straw weave hatch ticks on crown
+    setBufPx(overlay, hatX - 3, hatY - 4.7 * s, C_STRAW_SH);
+    setBufPx(overlay, hatX + 1, hatY - 5.5 * s, C_STRAW_SH);
+    setBufPx(overlay, hatX + 4, hatY - 3.6 * s, C_STRAW_SH);
+
+    // Two fluttering vermilion ribbon tails trailing from rear brim
+    const flutter = Math.sin(nowMs * 0.008) * 1.4;
+    const tailBaseX = hatX - (crownRx - 0.5) * dir;
+    const tailBaseY = hatY - 0.6 * s;
+    drawLineBuf(overlay, tailBaseX, tailBaseY, tailBaseX - 6.0 * dir, tailBaseY + 2.2 + flutter, C_RED);
+    drawLineBuf(overlay, tailBaseX, tailBaseY + 1, tailBaseX - 4.8 * dir, tailBaseY + 4.4 - flutter * 0.7, C_RED_HI);
   }
 
   // =========================================================================
-  // 5. ANIMATED 8-BIT CRIMSON BUTTERFLY
+  // 5. ANIMATED 8-BIT CRIMSON BUTTERFLY & SHIMMER TRAIL
   // =========================================================================
+  let bfx = cx;
+  let bfy = 16;
   if (pose.butterflyVisible) {
-    const relBfX = Math.max(-41, Math.min(41, (pose.butterflyX - pose.xPx) / PIXEL_SCALE));
-    const bfx = cx + relBfX;
-    const bfy = Math.max(4, Math.min(GROUND_Y - 5, GROUND_Y - pose.butterflyY / PIXEL_SCALE));
+    // Draw shimmer trail behind butterfly (fading pixel dots, clamped inside buffer)
+    for (let i = 0; i < fx.butterflyTrail.length; i++) {
+      const dot = fx.butterflyTrail[i];
+      if (dot.age < 0.45) {
+        const u = dot.age / 0.45;
+        const dx = Math.max(0, Math.min(PIXEL_W - 1, dot.x));
+        const dy = Math.max(0, Math.min(PIXEL_H - 1, dot.y));
+        setBufPx(overlay, dx, dy, C_BF_GLOW);
+        if (u < 0.35 && st === 'chase') {
+          setBufPx(overlay, Math.min(PIXEL_W - 1, dx + 1), dy, C_BF_GLOW);
+          setBufPx(overlay, dx, Math.max(0, dy - 1), C_BF_GLOW);
+        }
+      }
+    }
+
+    const relBfX = Math.max(-56, Math.min(56, (pose.butterflyX - pose.xPx) / displayScale));
+    bfx = cx + relBfX;
+    bfy = Math.max(4, Math.min(GROUND_Y - 5, GROUND_Y - pose.butterflyY / displayScale));
+    // Smoothly arc butterfly upward when passing near the cat's face so it doesn't cross the eyes
+    if (st !== 'hat' && st !== 'sleep' && st !== 'roll_yawn') {
+      const headDistX = Math.abs(bfx - faceSpec.hx);
+      if (headDistX < 20) {
+        const t = 1 - headDistX / 20;
+        const smooth = t * t * (3 - 2 * t);
+        const minClearY = faceSpec.hy - 11;
+        const lifted = bfy - 6 * smooth;
+        bfy = lifted + (Math.min(lifted, minClearY) - lifted) * smooth;
+      }
+    }
     const wingAbs = Math.abs(pose.butterflyWingAngle);
     const sprite =
       wingAbs > 0.62
@@ -1057,7 +1409,13 @@ function render8BitCatFrame(
         : wingAbs > 0.25
           ? BUTTERFLY_MID_8BIT
           : BUTTERFLY_CLOSED_8BIT;
-    drawBitmapSprite(overlay, sprite, bfx - 3, bfy - 2, {
+    const bfW = sprite[0].length;
+    const bfH = sprite.length;
+    bfx = Math.max(3, Math.min(PIXEL_W - 4, bfx));
+    bfy = Math.max(3, Math.min(GROUND_Y - 5, bfy));
+    const bfDrawX = Math.max(0, Math.min(PIXEL_W - bfW, Math.round(bfx - 3)));
+    const bfDrawY = Math.max(0, Math.min(PIXEL_H - bfH, Math.round(bfy - 2)));
+    drawBitmapSprite(overlay, sprite, bfDrawX, bfDrawY, {
       r: C_RED,
       R: C_RED_HI,
       i: C_INK,
@@ -1066,30 +1424,64 @@ function render8BitCatFrame(
   }
 
   // =========================================================================
-  // 6. FLOATING 8-BIT PIXEL "z Z" SLEEP GLYPHS & PLAY/PET HEARTS/SPARKLES
+  // 6. PIXEL DUST PUFFS, SLEEP "z Z", HEARTS, SPARKLES & PURR NOTES (♪)
   // =========================================================================
-  if (pose.sleepWeight > 0.45) {
+  for (let i = 0; i < fx.dustPuffs.length; i++) {
+    const d = fx.dustPuffs[i];
+    if (d.age < d.life) {
+      const u = d.age / d.life;
+      const r = Math.max(0.6, d.r * (1 - u * 0.72));
+      if (r >= 1.1) {
+        fillCircleBuf(overlay, d.x, d.y, r, C_DUST);
+      } else {
+        setBufPx(
+          overlay,
+          Math.max(0, Math.min(PIXEL_W - 1, d.x)),
+          Math.max(0, Math.min(PIXEL_H - 1, d.y)),
+          C_DUST
+        );
+      }
+    }
+  }
+
+  if (pose.sleepWeight > 0.45 && pose.butterflyVisible) {
     for (let i = 0; i < 2; i++) {
       const cycle = (nowMs * 0.00052 + i * 0.5) % 1;
       if (cycle > 0.08 && cycle < 0.92) {
-        const zx = cx + dir * (11 + cycle * 9) + Math.sin(cycle * 6.28) * 2;
-        const zy = baseY - 12 - cycle * 15;
-        drawBitmapSprite(overlay, cycle > 0.45 ? Z_BIG_8BIT : Z_SMALL_8BIT, zx, zy, {
+        const zSprite = cycle > 0.45 ? Z_BIG_8BIT : Z_SMALL_8BIT;
+        const zW = zSprite[0].length;
+        const zH = zSprite.length;
+        const zx = Math.max(
+          0,
+          Math.min(PIXEL_W - zW, Math.round(cx + dir * (14 + cycle * 11) + Math.sin(cycle * 6.28) * 2.5))
+        );
+        const zy = Math.max(0, Math.min(PIXEL_H - zH, Math.round(baseY - 15 - cycle * 19)));
+        drawBitmapSprite(overlay, zSprite, zx, zy, {
           '#': C_BLUE,
         });
       }
     }
   }
 
-  for (let i = 0; i < particles.length; i++) {
-    const p = particles[i];
-    if (p.age < 0.85) {
-      const u = p.age / 0.85;
-      const px = cx + p.ox + Math.sin(u * 5 + i) * 2.5;
-      const py = baseY - p.oy - u * 11;
-      const sprite = p.kind === 'heart' ? HEART_8BIT : SPARKLE_8BIT;
-      const col = p.kind === 'heart' ? C_HEART : C_GOLD;
-      drawBitmapSprite(overlay, sprite, px - 2, py - 2, { '#': col });
+  for (let i = 0; i < fx.particles.length; i++) {
+    const p = fx.particles[i];
+    if (p.age < p.life) {
+      const u = p.age / p.life;
+      const px = cx + p.ox + p.vx * u + Math.sin(u * 5 + i) * 2.4;
+      const py = baseY - p.oy - p.vy * u;
+      if (p.kind === 'heart') {
+        const hx = Math.max(0, Math.min(PIXEL_W - HEART_8BIT[0].length, Math.round(px - 2)));
+        const hy = Math.max(0, Math.min(PIXEL_H - HEART_8BIT.length, Math.round(py - 2)));
+        drawBitmapSprite(overlay, HEART_8BIT, hx, hy, { '#': C_HEART, S: C_WHITE });
+      } else if (p.kind === 'note') {
+        const nx = Math.max(0, Math.min(PIXEL_W - NOTE_8BIT[0].length, Math.round(px - 2)));
+        const ny = Math.max(0, Math.min(PIXEL_H - NOTE_8BIT.length, Math.round(py - 2)));
+        drawBitmapSprite(overlay, NOTE_8BIT, nx, ny, { '#': C_NOTE });
+      } else {
+        const sx = Math.max(0, Math.min(PIXEL_W - SPARKLE_8BIT[0].length, Math.round(px - 2)));
+        const sy = Math.max(0, Math.min(PIXEL_H - SPARKLE_8BIT.length, Math.round(py - 2)));
+        drawBitmapSprite(overlay, SPARKLE_8BIT, sx, sy, { '#': C_GOLD, W: C_WHITE });
+      }
     }
   }
 
@@ -1100,7 +1492,7 @@ function render8BitCatFrame(
   const total = PIXEL_W * PIXEL_H;
   for (let i = 0; i < total; i++) {
     const cIdx = overlay[i] !== C_NONE ? overlay[i] : cat[i];
-    const rgba = PALETTE[cIdx];
+    const rgba = palette[cIdx];
     const off = i * 4;
     data[off] = rgba[0];
     data[off + 1] = rgba[1];
@@ -1108,37 +1500,79 @@ function render8BitCatFrame(
     data[off + 3] = rgba[3];
   }
   ctx.putImageData(img, 0, 0);
+
+  return { bfx, bfy, bfVisible: pose.butterflyVisible };
 }
 
-export const TaskbarGhibliCat: React.FC<TaskbarGhibliCatProps> = ({ headerRef }) => {
+export const TaskbarGhibliCat: React.FC<TaskbarGhibliCatProps> = ({
+  headerRef,
+  variant = 'desktop',
+}) => {
+  const cfg = VARIANT_CONFIG[variant];
   const trackRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const hitboxRef = useRef<HTMLButtonElement | null>(null);
   const [mascotState, setMascotState] = useState<KonyaraState>('walk');
 
   useEffect(() => {
     const track = trackRef.current;
     const stage = stageRef.current;
     const canvas = canvasRef.current;
-    if (!track || !stage || !canvas) return;
+    const hitbox = hitboxRef.current;
+    if (!track || !stage || !canvas || !hitbox) return;
 
     const ctx = canvas.getContext('2d', { alpha: true });
     if (!ctx) return;
     ctx.imageSmoothingEnabled = false;
 
-    const initialRect = track.getBoundingClientRect();
-    let stageWidth = Math.max(320, Math.round(initialRect.width || window.innerWidth));
+    let trackRect = track.getBoundingClientRect();
+    let stageWidth = Math.max(240, Math.round(trackRect.width || window.innerWidth));
+    let isDark = document.documentElement.classList.contains('dark');
+    const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let isReducedMotion = reducedMotionQuery.matches;
 
     const surface = createPixelSurface(ctx);
     const engine = new KonyaraChoreographyEngine(stageWidth);
     const pacer = createFixedFpsPacer(CAT_TARGET_FPS);
     const toyElements = new Map<string, HTMLElement>();
 
-    const particles: SparkleParticle[] = [
-      { age: 9, ox: -9, oy: 16, kind: 'sparkle' },
-      { age: 9, ox: 0, oy: 20, kind: 'heart' },
-      { age: 9, ox: 9, oy: 16, kind: 'sparkle' },
-    ];
+    // Pre-allocated fixed-size FX pools (zero per-frame heap allocations)
+    const fx: FxPools = {
+      particles: Array.from({ length: 8 }, (_, i) => ({
+        age: 9,
+        life: 0.9,
+        ox: (i - 3.5) * 3.5,
+        oy: 20,
+        vx: 0,
+        vy: 14,
+        kind: i % 2 === 0 ? 'sparkle' : 'heart',
+      })),
+      dustPuffs: Array.from({ length: 10 }, () => ({
+        age: 9,
+        life: 0.45,
+        x: 64,
+        y: GROUND_Y - 1,
+        vx: 0,
+        vy: 0,
+        r: 1.5,
+      })),
+      butterflyTrail: Array.from({ length: 6 }, () => ({
+        x: 64,
+        y: 16,
+        age: 9,
+      })),
+    };
+    let nextParticleSlot = 0;
+    let nextDustSlot = 0;
+    let nextTrailSlot = 0;
+    let trailFrameToggle = 0;
+
+    const getPalette = () => (isDark ? DARK_PALETTE : LIGHT_PALETTE);
+
+    const refreshTrackRect = () => {
+      trackRect = track.getBoundingClientRect();
+    };
 
     const scanTaskbarToys = () => {
       const headerEl = headerRef.current;
@@ -1150,6 +1584,7 @@ export const TaskbarGhibliCat: React.FC<TaskbarGhibliCatProps> = ({ headerRef })
       toyElements.clear();
       const nodes = headerEl.querySelectorAll<HTMLElement>('[data-cat-toy]');
       nodes.forEach((el) => {
+        if (!el.isConnected) return;
         const r = el.getBoundingClientRect();
         if (r.width === 0 || r.height === 0) return;
         const id = el.dataset.catToy || 'toy';
@@ -1164,114 +1599,78 @@ export const TaskbarGhibliCat: React.FC<TaskbarGhibliCatProps> = ({ headerRef })
 
     const triggerToyNudge = (toyId: string) => {
       const el = toyElements.get(toyId);
-      if (!el) return;
+      if (!el || !el.isConnected) {
+        toyElements.delete(toyId);
+        scanTaskbarToys();
+        return;
+      }
       el.classList.remove('cat-toy-nudge');
       void el.offsetWidth;
       el.classList.add('cat-toy-nudge');
     };
 
     const spawnParticles = (preferHearts = false) => {
-      for (let i = 0; i < particles.length; i++) {
-        particles[i].age = i * 0.12;
-        particles[i].kind = preferHearts || i === 1 ? 'heart' : 'sparkle';
+      const count = 3;
+      for (let i = 0; i < count; i++) {
+        const p = fx.particles[nextParticleSlot];
+        nextParticleSlot = (nextParticleSlot + 1) % fx.particles.length;
+        p.age = i * 0.1;
+        p.life = 0.88;
+        p.ox = (i - 1) * 9.5;
+        p.oy = i === 1 ? 26 : 21;
+        p.vx = (i - 1) * 3.2;
+        p.vy = 13 + (i === 1 ? 3 : 0);
+        p.kind = preferHearts || i === 1 ? 'heart' : 'sparkle';
       }
     };
 
-    scanTaskbarToys();
-
-    window.__ghibliCatSetState = (next: KonyaraState) => {
-      engine.forceState(next);
-      setMascotState(next);
-    };
-    window.__ghibliCatPet = () => {
-      engine.triggerPet();
-      spawnParticles(true);
-      setMascotState('pet');
-    };
-
-    const handleResize = () => {
-      const rect = track.getBoundingClientRect();
-      const nextW = Math.max(320, Math.round(rect.width || window.innerWidth));
-      if (nextW === stageWidth) return;
-      stageWidth = nextW;
-      engine.setStageWidth(stageWidth);
-      scanTaskbarToys();
-    };
-    const ro = new ResizeObserver(handleResize);
-    ro.observe(track);
-
-    const headerEl = headerRef.current;
-    let lastPoseX = stageWidth * 0.24;
-    let lastHoverSummonAt = 0;
-
-    const handleHeaderPointerDown = (ev: PointerEvent) => {
-      if (!headerEl) return;
-      const rect = headerEl.getBoundingClientRect();
-      const px = ev.clientX - rect.left;
-      const py = ev.clientY - rect.top;
-      if (Math.abs(px - lastPoseX) < 58 && py < 36) {
-        engine.triggerPet();
-        spawnParticles(true);
-      }
+    const spawnPurrNote = () => {
+      const p = fx.particles[nextParticleSlot];
+      nextParticleSlot = (nextParticleSlot + 1) % fx.particles.length;
+      p.age = 0;
+      p.life = 1.05;
+      p.ox = (nextParticleSlot % 2 === 0 ? 1 : -1) * 11;
+      p.oy = 24;
+      p.vx = (nextParticleSlot % 2 === 0 ? 1 : -1) * 5;
+      p.vy = 15;
+      p.kind = 'note';
     };
 
-    const handleHeaderPointerOver = (ev: PointerEvent) => {
-      const target = (ev.target as HTMLElement | null)?.closest<HTMLElement>('[data-cat-toy]');
-      if (!target) return;
-      const now = performance.now();
-      if (now - lastHoverSummonAt < 4200) return;
-      lastHoverSummonAt = now;
-      const toyId = target.dataset.catToy;
-      if (toyId) engine.summonToToy(toyId);
-    };
-
-    headerEl?.addEventListener('pointerdown', handleHeaderPointerDown, { passive: true });
-    headerEl?.addEventListener('pointerover', handleHeaderPointerOver, { passive: true });
-
-    // Strictly 18 FPS Render Loop
-    let rafId = 0;
-    let disposed = false;
-    let lastReportedState: KonyaraState = 'walk';
-    let lastDomAttrSync = 0;
-
-    const stepAndRender = (nowMs: number) => {
-      const { pose, nudgedToyId, sparkleEvent } = engine.step(CAT_FIXED_DT);
-      lastPoseX = pose.xPx;
-
-      if (nudgedToyId) {
-        triggerToyNudge(nudgedToyId);
-      }
-      if (sparkleEvent) {
-        spawnParticles(false);
-      }
-      if (pose.state === 'pet' && particles[1].age > 0.75) {
-        spawnParticles(true);
-      }
-      for (let i = 0; i < particles.length; i++) {
-        if (particles[i].age < 0.9) {
-          particles[i].age += CAT_FIXED_DT;
+    const spawnDust = (kind: 'step' | 'land', facing: number) => {
+      const dir = facing >= 0 ? 1 : -1;
+      const count = kind === 'land' ? 5 : 2;
+      for (let i = 0; i < count; i++) {
+        const d = fx.dustPuffs[nextDustSlot];
+        nextDustSlot = (nextDustSlot + 1) % fx.dustPuffs.length;
+        d.age = 0;
+        if (kind === 'land') {
+          const spread = (i - (count - 1) / 2) * 5.2;
+          d.life = 0.48 + (i % 2) * 0.08;
+          d.x = PIXEL_W / 2 + spread;
+          d.y = GROUND_Y - 1;
+          d.vx = spread * 2.6;
+          d.vy = -8 - Math.abs(i % 3) * 2.5;
+          d.r = 2.0 - (i % 2) * 0.35;
+        } else {
+          d.life = 0.34;
+          d.x = PIXEL_W / 2 - dir * (9 + i * 3.5);
+          d.y = GROUND_Y - 1;
+          d.vx = -dir * (10 + i * 4);
+          d.vy = -5 - i * 2;
+          d.r = 1.5;
         }
       }
+    };
 
-      if (pose.state !== lastReportedState) {
-        lastReportedState = pose.state;
-        setMascotState(pose.state);
-      }
-
-      // Snap stage translation to integer CSS pixels so the 8-bit pixel grid stays tack-sharp
-      const stageLeftPx = Math.round(pose.xPx - DISPLAY_W / 2);
-      stage.style.transform = `translate3d(${stageLeftPx}px, 0, 0)`;
-
-      render8BitCatFrame(ctx, surface, pose, nowMs, particles);
-
+    const updateBenchmark = (pose: KonyaraPose, isStatic = false) => {
       const metrics = getPacerMetrics(pacer);
       const snapshot: GhibliCatBenchmarkSnapshot = {
         targetFps: CAT_TARGET_FPS,
-        measuredFps: metrics.measuredFps,
-        intervalMsAvg: metrics.intervalMsAvg,
-        intervalMsStdDev: metrics.intervalMsStdDev,
-        renderedFrames: pacer.renderedFrames,
-        skippedTicks: pacer.skippedTicks,
+        measuredFps: isStatic ? 0 : metrics.measuredFps,
+        intervalMsAvg: isStatic ? 0 : metrics.intervalMsAvg,
+        intervalMsStdDev: isStatic ? 0 : metrics.intervalMsStdDev,
+        renderedFrames: isStatic ? 1 : pacer.renderedFrames,
+        skippedTicks: isStatic ? 0 : pacer.skippedTicks,
         currentState: pose.state,
         statesVisited: pose.statesVisited,
         iconNudges: pose.iconNudges,
@@ -1283,7 +1682,279 @@ export const TaskbarGhibliCat: React.FC<TaskbarGhibliCatProps> = ({ headerRef })
         glitches: pose.glitches,
       };
       window.__ghibliCatBenchmark = snapshot;
+      return snapshot;
+    };
 
+    const renderStaticFrame = (nowMs: number) => {
+      const pose = engine.getStaticReducedMotionPose();
+      // Reset floating FX for calm reduced-motion display
+      for (let i = 0; i < fx.particles.length; i++) fx.particles[i].age = 9;
+      for (let i = 0; i < fx.dustPuffs.length; i++) fx.dustPuffs[i].age = 9;
+      for (let i = 0; i < fx.butterflyTrail.length; i++) fx.butterflyTrail[i].age = 9;
+
+      const stageLeftPx = Math.round(pose.xPx - cfg.displayW / 2);
+      stage.style.transform = `translate3d(${stageLeftPx}px, 0, 0)`;
+      render8BitCatFrame(ctx, surface, pose, nowMs, fx, getPalette(), cfg.displayScale, isDark);
+
+      const snapshot = updateBenchmark(pose, true);
+      track.dataset.catFps = '0';
+      track.dataset.catFrames = String(snapshot.renderedFrames);
+      setMascotState(pose.state);
+    };
+
+    scanTaskbarToys();
+
+    // Drag & tap gesture state (kept in local closure for zero React re-renders)
+    let disposed = false;
+    let activePointerId: number | null = null;
+    let dragStartX = 0;
+    let dragStartY = 0;
+    let isDragging = false;
+    let lastReportedState: KonyaraState = 'walk';
+    let lastHoverSummonAt = 0;
+    let lastGazeUpdateAt = 0;
+
+    const computeLiftPx = (clientY: number) =>
+      Math.max(0, Math.min(28, 16 + (dragStartY - clientY) * 0.45));
+
+    const safeReleaseDrag = () => {
+      const pid = activePointerId;
+      activePointerId = null;
+      if (pid !== null) {
+        try {
+          if (hitbox.hasPointerCapture(pid)) {
+            hitbox.releasePointerCapture(pid);
+          }
+        } catch {
+          // Ignore already-released capture errors
+        }
+      }
+      if (isDragging) {
+        isDragging = false;
+        engine.endDrag();
+        lastReportedState = 'drop_land';
+        if (!disposed) setMascotState('drop_land');
+      }
+    };
+
+    const handleHitboxPointerDown = (ev: PointerEvent) => {
+      if (isReducedMotion) return;
+      if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+      if (activePointerId !== null) return;
+      ev.stopPropagation();
+      refreshTrackRect();
+      activePointerId = ev.pointerId;
+      dragStartX = ev.clientX;
+      dragStartY = ev.clientY;
+      isDragging = false;
+      try {
+        hitbox.setPointerCapture(ev.pointerId);
+      } catch {
+        // Pointer capture may fail in synthetic events; drag still completes safely
+      }
+    };
+
+    const handleHitboxPointerMove = (ev: PointerEvent) => {
+      if (activePointerId !== ev.pointerId) return;
+      const dx = ev.clientX - dragStartX;
+      const dy = ev.clientY - dragStartY;
+      const localX = ev.clientX - trackRect.left;
+      const liftPx = computeLiftPx(ev.clientY);
+
+      if (!isDragging && Math.hypot(dx, dy) > 8) {
+        isDragging = true;
+        engine.startDrag(localX, liftPx);
+        lastReportedState = 'drag';
+        setMascotState('drag');
+      } else if (isDragging) {
+        engine.updateDrag(localX, liftPx);
+      }
+    };
+
+    const handleHitboxPointerUp = (ev: PointerEvent) => {
+      if (activePointerId !== ev.pointerId) return;
+      const pid = activePointerId;
+      activePointerId = null;
+      try {
+        if (hitbox.hasPointerCapture(pid)) {
+          hitbox.releasePointerCapture(pid);
+        }
+      } catch {
+        // Ignore already-released capture errors
+      }
+      if (isDragging) {
+        isDragging = false;
+        engine.endDrag();
+        lastReportedState = 'drop_land';
+        setMascotState('drop_land');
+      } else {
+        engine.triggerPet();
+        spawnParticles(true);
+        spawnPurrNote();
+        lastReportedState = 'pet';
+        setMascotState('pet');
+      }
+    };
+
+    const handleHitboxCancel = (ev: PointerEvent) => {
+      if (activePointerId === null || ev.pointerId !== activePointerId) return;
+      safeReleaseDrag();
+    };
+    const handleWindowBlur = () => safeReleaseDrag();
+
+    hitbox.addEventListener('pointerdown', handleHitboxPointerDown);
+    hitbox.addEventListener('pointermove', handleHitboxPointerMove);
+    hitbox.addEventListener('pointerup', handleHitboxPointerUp);
+    hitbox.addEventListener('pointercancel', handleHitboxCancel);
+    hitbox.addEventListener('lostpointercapture', handleHitboxCancel);
+    window.addEventListener('blur', handleWindowBlur);
+
+    // Gaze tracking & toy summon on surrounding header/tabbar
+    const headerEl = headerRef.current;
+
+    const updateGazeFromPointer = (clientX: number, clientY: number) => {
+      if (isReducedMotion) return;
+      const eyeLineY = trackRect.top + (GROUND_Y - 16) * cfg.displayScale;
+      engine.setLookTarget(clientX - trackRect.left, clientY - eyeLineY);
+    };
+
+    const handleWindowPointerMove = (ev: PointerEvent) => {
+      if (variant !== 'desktop' || isReducedMotion || ev.pointerType === 'touch') return;
+      const now = performance.now();
+      if (now - lastGazeUpdateAt < 50) return;
+      lastGazeUpdateAt = now;
+      updateGazeFromPointer(ev.clientX, ev.clientY);
+    };
+
+    const handleHeaderPointerDown = (ev: PointerEvent) => {
+      if (isReducedMotion) return;
+      refreshTrackRect();
+      updateGazeFromPointer(ev.clientX, ev.clientY);
+      if (variant === 'mobile' || ev.pointerType === 'touch') {
+        const target = (ev.target as HTMLElement | null)?.closest<HTMLElement>('[data-cat-toy]');
+        const toyId = target?.dataset.catToy;
+        if (toyId) {
+          const now = performance.now();
+          if (now - lastHoverSummonAt >= 4200) {
+            lastHoverSummonAt = now;
+            engine.summonToToy(toyId);
+          }
+        }
+      }
+    };
+
+    const handleHeaderPointerOver = (ev: PointerEvent) => {
+      if (isReducedMotion || variant === 'mobile') return;
+      const target = (ev.target as HTMLElement | null)?.closest<HTMLElement>('[data-cat-toy]');
+      if (!target) return;
+      const now = performance.now();
+      if (now - lastHoverSummonAt < 4200) return;
+      lastHoverSummonAt = now;
+      const toyId = target.dataset.catToy;
+      if (toyId) engine.summonToToy(toyId);
+    };
+
+    window.addEventListener('pointermove', handleWindowPointerMove, { passive: true });
+    headerEl?.addEventListener('pointerdown', handleHeaderPointerDown, { passive: true });
+    headerEl?.addEventListener('pointerover', handleHeaderPointerOver, { passive: true });
+
+    // Debug & automated verification hooks preserved
+    window.__ghibliCatSetState = (next: KonyaraState) => {
+      engine.forceState(next);
+      lastReportedState = next;
+      setMascotState(next);
+      if (isReducedMotion) renderStaticFrame(performance.now());
+    };
+    window.__ghibliCatPet = () => {
+      engine.triggerPet();
+      spawnParticles(true);
+      spawnPurrNote();
+      lastReportedState = 'pet';
+      setMascotState('pet');
+      if (isReducedMotion) renderStaticFrame(performance.now());
+    };
+
+    const handleResize = () => {
+      refreshTrackRect();
+      const nextW = Math.max(240, Math.round(trackRect.width || window.innerWidth));
+      if (nextW === stageWidth) return;
+      stageWidth = nextW;
+      engine.setStageWidth(stageWidth);
+      scanTaskbarToys();
+      if (isReducedMotion) renderStaticFrame(performance.now());
+    };
+    const ro = new ResizeObserver(handleResize);
+    ro.observe(track);
+    window.addEventListener('resize', handleResize, { passive: true });
+
+    // Strictly 24 FPS Render Loop (skipped completely when prefers-reduced-motion: reduce)
+    let rafId = 0;
+    let lastDomAttrSync = 0;
+
+    const stepAndRender = (nowMs: number) => {
+      for (const el of toyElements.values()) {
+        if (!el.isConnected) {
+          scanTaskbarToys();
+          break;
+        }
+      }
+      const { pose, nudgedToyId, sparkleEvent, dustEvent, purrNoteEvent } =
+        engine.step(CAT_FIXED_DT);
+
+      if (nudgedToyId) triggerToyNudge(nudgedToyId);
+      if (sparkleEvent) spawnParticles(false);
+      if (dustEvent) spawnDust(dustEvent, pose.facing);
+      if (purrNoteEvent) spawnPurrNote();
+
+      for (let i = 0; i < fx.particles.length; i++) {
+        if (fx.particles[i].age < fx.particles[i].life + 0.1) {
+          fx.particles[i].age += CAT_FIXED_DT;
+        }
+      }
+      for (let i = 0; i < fx.dustPuffs.length; i++) {
+        const d = fx.dustPuffs[i];
+        if (d.age < d.life) {
+          d.age += CAT_FIXED_DT;
+          d.x += d.vx * CAT_FIXED_DT;
+          d.y += d.vy * CAT_FIXED_DT;
+        }
+      }
+      for (let i = 0; i < fx.butterflyTrail.length; i++) {
+        if (fx.butterflyTrail[i].age < 0.6) {
+          fx.butterflyTrail[i].age += CAT_FIXED_DT;
+        }
+      }
+
+      if (pose.state !== lastReportedState) {
+        lastReportedState = pose.state;
+        setMascotState(pose.state);
+      }
+
+      // Snap stage translation to integer CSS pixels so the 8-bit pixel grid stays tack-sharp
+      const stageLeftPx = Math.round(pose.xPx - cfg.displayW / 2);
+      stage.style.transform = `translate3d(${stageLeftPx}px, 0, 0)`;
+
+      const bfOut = render8BitCatFrame(
+        ctx,
+        surface,
+        pose,
+        nowMs,
+        fx,
+        getPalette(),
+        cfg.displayScale,
+        isDark
+      );
+
+      trailFrameToggle = (trailFrameToggle + 1) % 2;
+      if (bfOut.bfVisible && trailFrameToggle === 0) {
+        const slot = fx.butterflyTrail[nextTrailSlot];
+        nextTrailSlot = (nextTrailSlot + 1) % fx.butterflyTrail.length;
+        slot.x = bfOut.bfx;
+        slot.y = bfOut.bfy;
+        slot.age = 0;
+      }
+
+      const snapshot = updateBenchmark(pose, false);
       if (nowMs - lastDomAttrSync > 220) {
         lastDomAttrSync = nowMs;
         track.dataset.catFps = String(snapshot.measuredFps);
@@ -1292,7 +1963,10 @@ export const TaskbarGhibliCat: React.FC<TaskbarGhibliCatProps> = ({ headerRef })
     };
 
     const tick = (nowMs: number) => {
-      if (disposed) return;
+      if (disposed || isReducedMotion) {
+        rafId = 0;
+        return;
+      }
       rafId = window.requestAnimationFrame(tick);
 
       if (document.hidden) return;
@@ -1301,48 +1975,119 @@ export const TaskbarGhibliCat: React.FC<TaskbarGhibliCatProps> = ({ headerRef })
       stepAndRender(nowMs);
     };
 
-    const startNow = performance.now();
-    stepFixedFpsPacer(pacer, startNow);
-    stepAndRender(startNow);
-    rafId = window.requestAnimationFrame(tick);
+    const startLoop = () => {
+      if (rafId !== 0 || disposed || isReducedMotion) return;
+      const startNow = performance.now();
+      if (stepFixedFpsPacer(pacer, startNow)) {
+        stepAndRender(startNow);
+      }
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    const stopLoop = () => {
+      if (rafId !== 0) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    };
+
+    // Live theme observation on `<html class="dark">` (ignores 'appearance-switching' churn)
+    const themeObserver = new MutationObserver(() => {
+      const nextDark = document.documentElement.classList.contains('dark');
+      if (nextDark === isDark) return;
+      isDark = nextDark;
+      if (isReducedMotion) renderStaticFrame(performance.now());
+    });
+    themeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['class'],
+    });
+
+    // Reduced-motion media query subscription
+    const handleReducedMotionChange = (ev: MediaQueryListEvent) => {
+      isReducedMotion = ev.matches;
+      if (isReducedMotion) {
+        safeReleaseDrag();
+        stopLoop();
+        renderStaticFrame(performance.now());
+      } else {
+        startLoop();
+      }
+    };
+    reducedMotionQuery.addEventListener('change', handleReducedMotionChange);
+
+    if (isReducedMotion) {
+      renderStaticFrame(performance.now());
+    } else {
+      startLoop();
+    }
 
     return () => {
       disposed = true;
-      window.cancelAnimationFrame(rafId);
+      stopLoop();
+      safeReleaseDrag();
       ro.disconnect();
+      themeObserver.disconnect();
+      reducedMotionQuery.removeEventListener('change', handleReducedMotionChange);
+      window.removeEventListener('resize', handleResize);
+      window.removeEventListener('blur', handleWindowBlur);
+      window.removeEventListener('pointermove', handleWindowPointerMove);
+      hitbox.removeEventListener('pointerdown', handleHitboxPointerDown);
+      hitbox.removeEventListener('pointermove', handleHitboxPointerMove);
+      hitbox.removeEventListener('pointerup', handleHitboxPointerUp);
+      hitbox.removeEventListener('pointercancel', handleHitboxCancel);
+      hitbox.removeEventListener('lostpointercapture', handleHitboxCancel);
       headerEl?.removeEventListener('pointerdown', handleHeaderPointerDown);
       headerEl?.removeEventListener('pointerover', handleHeaderPointerOver);
+      delete window.__ghibliCatBenchmark;
       delete window.__ghibliCatSetState;
       delete window.__ghibliCatPet;
     };
-  }, [headerRef]);
+  }, [headerRef, variant]);
 
   return (
     <div
       ref={trackRef}
       data-glass-skip=""
       data-testid="taskbar-ghibli-cat"
+      data-cat-variant={variant}
       data-cat-state={mascotState}
       data-cat-target-fps={CAT_TARGET_FPS}
-      className="pointer-events-none select-none absolute -top-[58px] left-0 right-0 h-[84px] z-30 overflow-visible"
-      aria-hidden="true"
+      className={`pointer-events-none select-none absolute ${cfg.topClass} left-0 right-0 z-30 overflow-visible`}
+      style={{ height: cfg.displayH }}
     >
       <div
         ref={stageRef}
         data-glass-skip=""
-        className="pointer-events-none will-change-transform"
-        style={{ width: DISPLAY_W, height: DISPLAY_H }}
+        className="pointer-events-none relative will-change-transform"
+        style={{ width: cfg.displayW, height: cfg.displayH }}
       >
         <canvas
           ref={canvasRef}
           width={PIXEL_W}
           height={PIXEL_H}
+          aria-hidden="true"
           data-glass-skip=""
           className="block pointer-events-none"
           style={{
-            width: DISPLAY_W,
-            height: DISPLAY_H,
+            width: cfg.displayW,
+            height: cfg.displayH,
             imageRendering: 'pixelated',
+          }}
+        />
+        <button
+          ref={hitboxRef}
+          type="button"
+          role="button"
+          tabIndex={-1}
+          aria-label="Pet or drag the taskbar cat"
+          data-glass-skip=""
+          className="pointer-events-auto touch-none cursor-grab active:cursor-grabbing select-none absolute bg-transparent border-0 p-0 focus:outline-none"
+          style={{
+            left: Math.round(cfg.displayW / 2 - cfg.hitW / 2),
+            top: Math.max(0, Math.round(GROUND_Y * cfg.displayScale - (cfg.hitH - 4))),
+            width: cfg.hitW,
+            height: cfg.hitH,
           }}
         />
       </div>
