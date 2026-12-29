@@ -104,6 +104,10 @@ const LIGHT_PALETTE: PaletteTable = [
   [255, 205, 150, 220],  // 22: butterfly shimmer trail dot
   [255, 232, 158, 255],  // 23: straw hat top crown highlight
   [120, 96, 86, 220],    // 24: purr vibration arc lines
+  [99, 102, 241, 105],   // 25: near speed afterimage
+  [217, 70, 239, 55],    // 26: far speed afterimage
+  [124, 58, 237, 255],   // 27: sunglasses lens sheen
+  [168, 24, 36, 255],    // 28: scarf fold shadow
 ];
 
 // Moonlit dark-mode palette synced to `html.dark` with cool silver rim highlight on black ear
@@ -133,6 +137,10 @@ const DARK_PALETTE: PaletteTable = [
   [255, 224, 132, 240],  // 22: bright golden butterfly shimmer trail dot
   [252, 224, 142, 255],  // 23: straw hat top crown highlight
   [186, 200, 226, 235],  // 24: crisp moonlit purr vibration arc lines
+  [129, 140, 248, 125],  // 25: near speed afterimage
+  [232, 121, 249, 70],   // 26: far speed afterimage
+  [139, 92, 246, 255],   // 27: sunglasses lens sheen
+  [176, 32, 46, 255],    // 28: scarf fold shadow
 ];
 
 const C_NONE = 0;
@@ -160,6 +168,10 @@ const C_NOTE = 21;
 const C_BF_GLOW = 22;
 const C_STRAW_HI = 23;
 const C_PURR_LINE = 24;
+const C_GHOST_NEAR = 25;
+const C_GHOST_FAR = 26;
+const C_LENS = 27;
+const C_SCARF_SH = 28;
 
 interface PixelSurface {
   cat: Uint8Array;
@@ -394,6 +406,14 @@ const BUTTERFLY_CLOSED_8BIT = [
   '...i...',
 ];
 
+// Sunglasses; lens centers sit 3px either side of column 6, matching the eye spacing
+const SHADES_8BIT = [
+  '#############',
+  '.#####.#####.',
+  '.##vv#.##vv#.',
+  '..###...###..',
+];
+
 interface FxParticle {
   age: number;
   life: number;
@@ -430,7 +450,8 @@ interface FxPools {
  * Draws a crisp 8-bit pixel-art Studio Ghibli Konyara cat with rich multi-tone
  * coat shading, articulated 2-segment legs, 8-segment S-curve tail, charcoal-black
  * ear with dark-mode rim gleam, detailed straw hat + fluttering vermilion ribbons,
- * butterfly shimmer trail, and all 15 distinct poses onto the 128x56 pixel buffer.
+ * vermilion scarf, sunglasses, speed afterimages, butterfly shimmer trail, and all
+ * 16 distinct poses onto the 128x56 pixel buffer.
  */
 function render8BitCatFrame(
   ctx: CanvasRenderingContext2D,
@@ -477,6 +498,15 @@ function render8BitCatFrame(
             ? 15.5 * airRatio
             : 14.0 * airRatio;
   fillEllipseBuf(overlay, cx + swayShift * 0.35, ground + 1.4, shadowRx, 1.8, C_SHADOW);
+
+  const isSeated =
+    st === 'play' ||
+    st === 'watch' ||
+    st === 'groom' ||
+    st === 'hat' ||
+    st === 'knead' ||
+    st === 'cool' ||
+    st === 'pet';
 
   const pawTicks: [number, number][] = [];
   const toeBeans: [number, number][] = [];
@@ -590,6 +620,35 @@ function render8BitCatFrame(
   const gazeX = suppressGaze ? 0 : pose.lookOffsetX;
   const gazeY = suppressGaze ? 0 : pose.lookOffsetY;
 
+  // Vermilion scarf: drawn over the body but under the head. Its two tails hang when
+  // the cat is still and stream behind it as speed rises.
+  const drawScarf = (hx: number, hy: number, ry: number) => {
+    const upright = isSeated || st === 'drag' || st === 'drop_land';
+    const backX = hx - (upright ? 5.4 : 6.6) * dir;
+    const backY = upright ? hy + ry - 0.6 : hy + 1.6;
+    const frontX = hx + (upright ? 4.6 : 0.6) * dir;
+    const frontY = hy + ry + (upright ? -0.2 : 0.2);
+
+    const wind = st === 'chase' || st === 'pounce' ? 1 : st === 'walk' ? pose.gaitSpeedRatio * 0.75 : 0;
+    const flutter = st === 'sleep' ? 0 : 0.25 + wind * 0.75;
+    for (let tail = 0; tail < 2; tail++) {
+      let px = backX;
+      let py = backY;
+      const segs = tail === 0 ? 5 : 4;
+      for (let i = 1; i <= segs; i++) {
+        const wave = Math.sin(nowMs * 0.013 - i * 0.95 + tail * 1.3) * flutter;
+        const nx = px - (0.5 + wind * 2.1) * dir + (1 - wind) * wave * 0.5;
+        const ny = py + (1 - wind) * 1.4 - wind * 0.5 + wind * wave * 1.3 + tail * wind * 0.5;
+        drawCapsuleBuf(cat, px, py, nx, ny, 0.9, tail === 0 ? C_RED : C_SCARF_SH);
+        px = nx;
+        py = ny;
+      }
+    }
+
+    drawCapsuleBuf(cat, backX, backY + 0.8, frontX, frontY + 0.8, 1.5, C_SCARF_SH);
+    drawCapsuleBuf(cat, backX, backY, frontX, frontY, 1.5, C_RED);
+  };
+
   const drawHeadOnCatBuf = (
     hx: number,
     hy: number,
@@ -600,6 +659,7 @@ function render8BitCatFrame(
     upsideDown = false
   ) => {
     const upSign = upsideDown ? 1 : -1;
+    drawScarf(hx, hy, ry);
     const earSwivel = gazeX * 0.7;
 
     // Far cream ear behind head silhouette
@@ -669,7 +729,7 @@ function render8BitCatFrame(
   };
 
   // =========================================================================
-  // 2. POSE CHOREOGRAPHY — 15 DISTINCT, RICH 8-BIT FELINE STATES
+  // 2. POSE CHOREOGRAPHY — 16 DISTINCT, RICH 8-BIT FELINE STATES
   // =========================================================================
   const eyeLidMode = (): 'blink' | 'half' | 'open' => {
     if (pose.blinkAmount > 0.55) return 'blink';
@@ -965,14 +1025,7 @@ function render8BitCatFrame(
       facingLookY: 0,
       blush: true,
     };
-  } else if (
-    st === 'play' ||
-    st === 'watch' ||
-    st === 'groom' ||
-    st === 'hat' ||
-    st === 'knead' ||
-    st === 'pet'
-  ) {
+  } else if (isSeated) {
     // Expressive seated feline silhouette (upright haunches, chest fluff, 8-seg tail)
     const sitBounce =
       st === 'pet'
@@ -1058,7 +1111,9 @@ function render8BitCatFrame(
         ? Math.sin(pose.pawBatPhase) * 1.2
         : st === 'knead'
           ? Math.sin(pose.pawBatPhase * 0.5) * 0.65
-          : 0;
+          : st === 'cool' && pose.stateTime > 0.6
+            ? Math.sin(pose.stateTime * 9) * 1.1
+            : 0;
     const hx = lx(3.4 + (st === 'play' ? 1.6 : 0) + gazeX * 1.4);
     const hy = baseY - 20.1 - sitBounce + headBobY + gazeY * 0.9;
     drawHeadOnCatBuf(hx, hy, 8.2, 6.9, st === 'hat' ? 0.55 : st === 'knead' ? 0.2 : 0.08, pose.earTwitch);
@@ -1294,6 +1349,12 @@ function render8BitCatFrame(
   } else if (faceSpec.mouthMode === 'o') {
     setBufPx(overlay, noseX, noseY + 1.5, C_INK);
     setBufPx(overlay, noseX, noseY + 2.5, C_YAWN);
+  } else if (st === 'cool') {
+    // Lopsided smirk
+    setBufPx(overlay, noseX - dir, noseY + 2, C_INK);
+    setBufPx(overlay, noseX, noseY + 2, C_INK);
+    setBufPx(overlay, noseX + dir, noseY + 2, C_INK);
+    setBufPx(overlay, noseX + 2 * dir, noseY + 1, C_INK);
   } else {
     setBufPx(overlay, noseX - 0.8 * dir, noseY + 1.3, C_INK);
     setBufPx(overlay, noseX + 0.9 * dir, noseY + 1.3, C_INK);
@@ -1312,6 +1373,27 @@ function render8BitCatFrame(
   drawLineBuf(overlay, faceX + 5.8 * dir, faceY + 0.1, faceX + 9.2 * dir, faceY - 0.7, C_INK);
   drawLineBuf(overlay, faceX + 5.8 * dir, faceY + 1.2, faceX + 9.0 * dir, faceY + 1.2, C_INK);
   drawLineBuf(overlay, faceX + 5.7 * dir, faceY + 2.3, faceX + 8.6 * dir, faceY + 3.0, C_INK);
+
+  // Sunglasses: worn for the whole chase; in 'cool' they drop onto the nose and fly off at the end
+  if (st === 'chase' || st === 'cool') {
+    let shadesLift = 0;
+    if (st === 'cool') {
+      const dropU = Math.max(0, Math.min(1, (pose.stateTime - 0.2) / 0.35));
+      const exitU = Math.max(0, Math.min(1, (pose.stateTime - pose.stateDuration + 0.2) / 0.2));
+      shadesLift = Math.max(1 - dropU * dropU, exitU * exitU) * 30;
+    }
+    const sx = Math.round(faceX) - 6;
+    const sy = Math.round(eyeY) - 1 - Math.round(shadesLift);
+    drawBitmapSprite(overlay, SHADES_8BIT, sx, sy, { '#': C_INK, v: C_LENS });
+    // Diagonal glint sweeps across both lenses
+    const glint = Math.floor(nowMs / 70) % 18;
+    for (const lensX of [1, 7]) {
+      for (let row = 0; row < 2; row++) {
+        const gx = glint - row;
+        if (gx >= 0 && gx < 5) setBufPx(overlay, sx + lensX + gx, sy + 1 + row, C_WHITE);
+      }
+    }
+  }
 
   // 2-frame purr vibration arcs flanking cheeks in 'pet' and 'knead'
   if (faceSpec.purrArcs) {
@@ -1490,8 +1572,21 @@ function render8BitCatFrame(
   // =========================================================================
   const data = img.data;
   const total = PIXEL_W * PIXEL_H;
+  // Fast poses leave two translucent silhouettes behind the cat
+  const showGhosts =
+    st === 'chase' || (st === 'pounce' && pose.stateTime < pose.stateDuration * 0.74);
   for (let i = 0; i < total; i++) {
-    const cIdx = overlay[i] !== C_NONE ? overlay[i] : cat[i];
+    let cIdx = overlay[i] !== C_NONE ? overlay[i] : cat[i];
+    if (showGhosts && cIdx === C_NONE) {
+      const x = i % PIXEL_W;
+      const nearX = x + 5 * dir;
+      const farX = x + 10 * dir;
+      if (nearX >= 0 && nearX < PIXEL_W && cat[i + 5 * dir] !== C_NONE) {
+        cIdx = C_GHOST_NEAR;
+      } else if (farX >= 0 && farX < PIXEL_W && cat[i + 10 * dir] !== C_NONE) {
+        cIdx = C_GHOST_FAR;
+      }
+    }
     const rgba = palette[cIdx];
     const off = i * 4;
     data[off] = rgba[0];
