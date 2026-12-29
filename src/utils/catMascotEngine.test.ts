@@ -62,6 +62,7 @@ const AUTONOMOUS_STATES = [
   'groom',
   'knead',
   'chase',
+  'cool',
   'stretch',
   'hat',
   'sleep',
@@ -82,7 +83,7 @@ function assertPoseFinite(pose: ReturnType<KonyaraChoreographyEngine['step']>['p
   assert.ok(Number.isFinite(pose.dustPulse) && pose.dustPulse >= 0 && pose.dustPulse <= 1, `dustPulse out of range: ${pose.dustPulse}`);
 }
 
-test('Konyara choreography traverses desktop taskbar (1280px), visits all 12 autonomous states, emits FX, with zero glitches', () => {
+test('Konyara choreography traverses desktop taskbar (1280px), visits all 13 autonomous states, emits FX, with zero glitches', () => {
   const engine = new KonyaraChoreographyEngine(1280);
   engine.setToys([
     { id: 'logo', centerX: 90 },
@@ -125,7 +126,7 @@ test('Konyara choreography traverses desktop taskbar (1280px), visits all 12 aut
   }
 });
 
-test('Konyara mobile choreography (340px) stays inside bounds and visits all 12 autonomous states', () => {
+test('Konyara mobile choreography (340px) stays inside bounds and visits all 13 autonomous states', () => {
   const engine = new KonyaraChoreographyEngine(340);
   engine.setToys([
     { id: 'mobile-analysis', centerX: 60 },
@@ -429,3 +430,17 @@ test('Ratio-scaled setStageWidth mid-pounce and mid-drag stays bounded without s
   );
 });
 
+
+test('Cool pose follows the pounce, plays music notes, and hands back to grooming', () => {
+  const engine = new KonyaraChoreographyEngine(1280);
+  const order: string[] = [];
+  let coolNotes = 0;
+  for (let i = 0; i < 600; i++) {
+    const { pose, purrNoteEvent } = engine.step(CAT_FIXED_DT);
+    if (order[order.length - 1] !== pose.state) order.push(pose.state);
+    if (pose.state === 'cool' && purrNoteEvent) coolNotes += 1;
+    if (pose.state === 'groom') break;
+  }
+  assert.deepEqual(order.slice(-3), ['pounce', 'cool', 'groom']);
+  assert.ok(coolNotes >= 2, `Expected at least 2 music notes, got ${coolNotes}`);
+});

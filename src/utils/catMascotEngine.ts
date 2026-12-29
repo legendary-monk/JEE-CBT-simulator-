@@ -34,6 +34,7 @@ export type KonyaraState =
   | 'hat'
   | 'knead'
   | 'chase'
+  | 'cool'
   | 'pet'
   | 'drag'
   | 'drop_land';
@@ -299,8 +300,8 @@ export class KonyaraChoreographyEngine {
   private maxXPx: number;
   private glitches = 0;
 
-  // Expressive feline + Ghibli Konyara story loop (all 12 autonomous states):
-  // brisk roam -> bat icon -> stalk/wiggle -> leap pounce -> groom -> knead -> roam ->
+  // Expressive feline + Ghibli Konyara story loop (all 13 autonomous states):
+  // brisk roam -> bat icon -> stalk/wiggle -> leap pounce -> sunglasses victory pose -> groom -> knead -> roam ->
   // chase butterfly -> straw hat & butterfly -> cozy loaf nap -> roll & yawn -> big stretch -> roam -> play
   private readonly storySequence: KonyaraState[] = [
     'walk',
@@ -308,6 +309,7 @@ export class KonyaraChoreographyEngine {
     'watch',
     'crouch',
     'pounce',
+    'cool',
     'groom',
     'knead',
     'walk',
@@ -532,6 +534,8 @@ export class KonyaraChoreographyEngine {
         return 2.5;
       case 'chase':
         return 2.4;
+      case 'cool':
+        return 2.8;
       case 'sleep':
         return 3.0;
       case 'roll_yawn':
@@ -575,6 +579,8 @@ export class KonyaraChoreographyEngine {
 
     if (next === 'pet' || next === 'knead') {
       this.purrNoteTimer = 0.15;
+    } else if (next === 'cool') {
+      this.purrNoteTimer = 0.8; // Music starts once the sunglasses land
     }
 
     if (next === 'walk') {
@@ -860,6 +866,16 @@ export class KonyaraChoreographyEngine {
       if (this.stateTime >= this.stateDuration) {
         this.advanceBeat();
       }
+    } else if (this.state === 'cool') {
+      // Sunglasses drop in, then the cat nods along to its own music
+      this.purrNoteTimer -= safeDt;
+      if (this.purrNoteTimer <= 0) {
+        purrNoteEvent = true;
+        this.purrNoteTimer = 0.7;
+      }
+      if (this.stateTime >= this.stateDuration) {
+        this.advanceBeat();
+      }
     } else if (this.state === 'stretch') {
       // Deep front-paw feline stretch (chest low, rump high, proud curled tail!)
       const u = clamp(this.stateTime / this.stateDuration, 0, 1);
@@ -1035,6 +1051,7 @@ export class KonyaraChoreographyEngine {
         this.state === 'groom' ||
         this.state === 'hat' ||
         this.state === 'knead' ||
+        this.state === 'cool' ||
         this.state === 'pet'
         ? 1
         : 0,
